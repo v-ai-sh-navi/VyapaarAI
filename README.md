@@ -1,41 +1,62 @@
-# Paytm VyapaarAI 🚀
-### Your AI-Powered Business Assistant for Smarter Merchant Management
+# VyapaarAI
+### AI-Powered Business Management Assistant for Local Merchants
 
-[![Live Demo](https://img.shields.io/badge/Live%20Demo-Visit%20VyapaarAI-blue?style=for-the-badge)](https://vyapaar-ai-orcin.vercel.app/)
+**Live Application:** https://vyapaar-ai-orcin.vercel.app/  
+**GitHub Repository:** https://github.com/v-ai-sh-navi/VyapaarAI
 
-## 🌐 Live Application
-**Try VyapaarAI:** https://vyapaar-ai-orcin.vercel.app/
+---
 
-## 📌 Overview
-Paytm VyapaarAI is an AI-powered business management assistant designed to simplify everyday operations for small merchants and local businesses. It combines voice-based interaction, intelligent payment management, billing, and customer credit tracking into a unified platform.
+## 1. Project Overview
 
-The goal is to make business management more accessible, efficient, and intuitive through conversational AI.
+VyapaarAI is an AI-powered business management platform designed to simplify and digitise the everyday operations of small merchants and local businesses.
 
-## ✨ Key Features
+The platform integrates voice-based business interaction, intelligent billing, customer credit management, payment tracking, and business insights into a unified application.
 
-### 1. 🎙️ Voice Business Manager
-- Interact with the platform using natural voice commands.
-- Convert speech into text using Sarvam AI.
-- Understand merchant requests using an LLM.
-- Support voice-driven billing and Khata operations.
+By leveraging Large Language Models (LLMs) and speech recognition technologies, VyapaarAI enables merchants to perform routine business operations through natural language commands, reducing dependence on manual bookkeeping and fragmented management tools.
 
-### 2. 🧾 Smart Billing & Inventory
-- Create and manage customer bills.
-- Match products with stored inventory and pricing.
-- Support custom bill items.
-- Track inventory and stock levels.
+## 2. Problem Statement
 
-### 3. 📒 Digital Khata
-- Maintain customer-wise outstanding balances.
-- Record credit entries and payments.
-- Track customer transaction history.
+Small and local businesses frequently rely on manual registers and disconnected digital tools for managing inventory, generating bills, maintaining customer credit records, and tracking payments.
 
-### 4. 📊 Payment Intelligence & Business Insights
-- Track recorded payments and outstanding amounts.
-- View business summaries and payment information.
-- Support better day-to-day business decisions.
+These processes can be time-consuming, difficult to maintain, and prone to human error. Additionally, conventional business applications may present usability challenges for merchants with limited technical familiarity.
 
-## 🛠️ Technology Stack
+VyapaarAI addresses these challenges through an accessible, AI-driven interface that brings essential merchant operations together in one platform.
+
+## 3. Key Features
+
+### 3.1 Voice Business Manager
+- Enables merchants to interact with the platform using natural voice commands.
+- Converts speech into text using AI-powered speech recognition.
+- Uses LLM-based intent recognition and entity extraction to interpret merchant instructions.
+- Supports voice-driven billing and customer Khata operations.
+- Provides a structured workflow for reviewing and confirming requested actions.
+
+### 3.2 Smart Billing and Inventory Management
+- Facilitates digital invoice generation.
+- Retrieves product details and prices from stored inventory.
+- Supports custom items for products not available in the inventory.
+- Maintains customer-wise billing records.
+- Updates inventory quantities following bill confirmation.
+
+### 3.3 Customer Khata Management
+- Maintains customer profiles and outstanding balances.
+- Records credit transactions and payments.
+- Provides customer-wise transaction history.
+- Digitises traditional ledger-based bookkeeping.
+
+### 3.4 Payment Intelligence
+- Maintains payment records associated with invoices.
+- Tracks paid, unpaid, and partially paid bills.
+- Provides visibility into outstanding customer balances.
+- Supports organised payment record management.
+
+### 3.5 Business Insights
+- Provides a consolidated view of business activity.
+- Displays relevant sales, payment, customer, and inventory information.
+- Helps merchants monitor outstanding dues and stock levels.
+- Supports informed day-to-day business decisions.
+
+## 4. Technology Stack
 
 | Layer | Technologies |
 |---|---|
@@ -45,67 +66,71 @@ The goal is to make business management more accessible, efficient, and intuitiv
 | Speech Recognition | Sarvam AI |
 | Database | Supabase PostgreSQL |
 | Authentication | Supabase Auth |
-| APIs | REST APIs |
-| Cloud Deployment | Vercel, Render |
+| API Communication | REST APIs |
+| Frontend Deployment | Vercel |
+| Backend Deployment | Render |
 | Version Control | Git, GitHub |
 
-## 🏗️ Architecture
+## 5. System Architecture
 
-```text
-Merchant
-   |
-   v
-React + Vite Frontend
-   |
-   +---- Voice Input
-   |        |
-   |        v
-   |     Sarvam AI
-   |   Speech-to-Text
-   |        |
-   |        v
-   |     Groq LLM
-   |   Intent & Entity Extraction
-   |
-   v
-FastAPI Backend
-   |
-   v
-Supabase PostgreSQL
-   |
-   v
-Billing | Inventory | Khata | Insights
-```
+VyapaarAI follows a client-server architecture with an AI processing layer.
 
-## 🚀 Deployment
+1. **User Interaction:** Merchants interact with the React-based frontend through voice or manual inputs.
+2. **Speech Processing:** Sarvam AI converts voice input into text.
+3. **Intent Understanding:** Groq LLM processes the input to identify the intended operation and extract relevant entities.
+4. **Backend Execution:** FastAPI validates requests and executes the corresponding business logic.
+5. **Data Management:** Supabase PostgreSQL stores merchant, customer, inventory, billing, and payment information.
+6. **Result Presentation:** Processed information is returned to the frontend for review and display.
 
-- **Frontend:** Vercel
-- **Backend:** Render
-- **Database:** Supabase
+## 6. Deployment
 
-**Live Demo:** https://vyapaar-ai-orcin.vercel.app/
+| Component | Platform |
+|---|---|
+| Frontend Hosting | Vercel |
+| Backend Hosting | Render |
+| Database Hosting | Supabase Cloud |
+| Source Code Management | GitHub |
 
-## 🔮 Future Scope
+**Live Application:** https://vyapaar-ai-orcin.vercel.app/
 
-- **Paytm Payment Integration:** Integrate authorised Paytm payment APIs to enable transaction reconciliation and payment status verification.
-- **Multilingual Voice Support:** Expand voice interaction to support multiple Indian languages and regional dialects.
-- **Advanced Business Analytics:** Introduce sales forecasting, demand prediction, customer behaviour analysis, and inventory recommendations.
-- **WhatsApp Integration:** Enable merchants to share invoices, payment reminders, and customer updates through WhatsApp.
-- **AI Business Recommendations:** Generate personalised suggestions based on sales trends, cash flow, inventory, and customer credit patterns.
-- **Offline-First Capabilities:** Support essential billing and transaction recording during internet connectivity interruptions, with secure synchronisation when connectivity returns.
-- **GST & Digital Invoicing:** Explore GST-compliant invoicing and integration with relevant digital business ecosystems.
+## 7. Future Scope
 
-## 👥 Team
+### 7.1 Multilingual Voice Interaction
+Extend voice-based functionality to support multiple Indian languages and regional dialects, including Hindi, Marathi, Gujarati, Tamil, and Bengali.
 
-**Team Digital Dukaan**
+### 7.2 Payment Gateway Integration
+Integrate authorised Paytm payment APIs and merchant payment services to enable payment verification, transaction reconciliation, and automated payment status updates.
+
+### 7.3 Predictive Business Analytics
+Introduce machine learning-based sales forecasting, inventory demand prediction, seasonal trend analysis, and intelligent restocking recommendations.
+
+### 7.4 WhatsApp Business Integration
+Enable invoice sharing, automated payment reminders, customer notifications, and merchant interactions through WhatsApp Business APIs.
+
+### 7.5 Advanced Customer Intelligence
+Develop customer purchase pattern analysis, credit behaviour insights, repeat-customer identification, and personalised business recommendations.
+
+### 7.6 Multi-Store and Employee Management
+Extend the platform to support multiple business locations, employee accounts, role-based access control, and centralised business monitoring.
+
+### 7.7 Offline-First Functionality
+Enable essential business operations during network interruptions, with secure data synchronisation when internet connectivity is restored.
+
+### 7.8 Digital Invoicing and Compliance
+Explore GST-compliant invoicing, expense categorisation, and integration with relevant digital business ecosystems.
+
+## 8. Project Vision
+
+VyapaarAI aims to make intelligent business management accessible to local merchants by combining conversational AI with practical business tools. The long-term objective is to evolve into a comprehensive digital business assistant that simplifies operations, improves financial visibility, and supports the growth of small businesses.
+
+## 9. Team
+
+**Team Name:** Digital Dukaan
 
 - Vaishnavi Patil
 - Anshul Manerkar
 
-## 🎯 Vision
-
-To empower India's small merchants with accessible AI-powered tools that simplify business operations, improve financial visibility, and support sustainable business growth.
-
 ---
 
-*Built with ❤️ for smarter and more inclusive digital commerce.*
+**Live Demo:** https://vyapaar-ai-orcin.vercel.app/  
+**Source Code:** https://github.com/v-ai-sh-navi/VyapaarAI
