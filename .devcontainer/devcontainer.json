@@ -1,0 +1,20 @@
+{
+  "name": "VyapaarAI V2",
+  "dockerComposeFile": "../docker-compose.yml",
+  "service": "backend",
+  "workspaceFolder": "/workspaces/VyapaarAI",
+  "runServices": ["backend", "frontend"],
+  "shutdownAction": "stopCompose",
+  "forwardPorts": [5173, 8000],
+  "portsAttributes": {
+    "5173": {
+      "label": "VyapaarAI frontend",
+      "onAutoForward": "openBrowser"
+    },
+    "8000": {
+      "label": "VyapaarAI API",
+      "onAutoForward": "notify"
+    }
+  },
+  "postCreateCommand": "echo 'VyapaarAI containers are configured. Add backend/.env and frontend/.env before starting the app.'"
+}
