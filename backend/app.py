@@ -415,6 +415,11 @@ For record_customer_payment, only select a customer when the context identifies 
         product=db.table("products").select("*").eq("id",str(args.get("product_id",""))).eq("merchant_id",uid).execute().data or []
         if len(product)!=1 or float(args.get("stock_delta") or 0)==0: raise HTTPException(422,"I could not safely identify the product or quantity change.")
         preview["display"]={"product":product[0]["name"],"current_stock":product[0]["stock_qty"],"stock_delta":float(args["stock_delta"])}
+    elif tool=="add_khata_credit":
+        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
+        amount=float(args.get("amount") or 0)
+        if len(customer)!=1 or amount<=0: raise HTTPException(422,"I could not safely identify the customer or credit amount.")
+        preview["display"]={"customer":customer[0]["name"],"credit_amount":amount,"current_outstanding":customer[0].get("outstanding_balance",0),"description":args.get("description") or "Credit added by assistant"}
     elif tool=="add_inventory":
         if not str(args.get("product_name") or "").strip() or float(args.get("quantity") or 0)<=0: raise HTTPException(422,"Product name and positive quantity are required.")
         preview["display"]={"product":args["product_name"],"quantity":float(args["quantity"]),"unit_price":float(args.get("unit_price") or 0)}
@@ -437,8 +442,17 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
         if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
         new_balance=max(0,round(float(customer[0].get("outstanding_balance") or 0)-amount,2))
         insert("payment_records",{"bill_id":None,"amount":amount,"method":args.get("method") if args.get("method") in ["cash","upi","card"] else "cash","reference":args.get("description"),"source":"merchant_entered","match_status":"matched"},uid)
+        insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"payment","amount":amount,"description":args.get("description") or "Payment recorded by assistant"},uid)
         update_owned("customers",cid,{"outstanding_balance":new_balance},uid)
         result={"customer":customer[0]["name"],"payment_recorded":amount,"remaining_outstanding":new_balance,"note":"Merchant-entered record; not independently payment-verified."}
+    elif tool=="add_khata_credit":
+        cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
+        customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
+        balance=round(float(customer[0].get("outstanding_balance") or 0)+amount,2)
+        insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"credit","amount":amount,"description":args.get("description") or "Credit added by assistant"},uid)
+        update_owned("customers",cid,{"outstanding_balance":balance},uid)
+        result={"customer":customer[0]["name"],"credit_added":amount,"outstanding_balance":balance}
     elif tool=="inventory_update":
         pid=str(args.get("product_id")); product=db.table("products").select("*").eq("id",pid).eq("merchant_id",uid).execute().data or []
         if len(product)!=1: raise HTTPException(409,"Product no longer exists.")
