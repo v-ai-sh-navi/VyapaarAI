@@ -327,7 +327,7 @@ def _semantic_query_terms(query):
                         "Convert the merchant's search into concise retrieval terms. "
                         "Include synonyms and paraphrases across inventory, customers, "
                         "bills, payments, Khata and sales. Do not answer or invent names "
-                        "or values. Return JSON only: {\\"terms\\":[\\"term1\\",\\"term2\\"]}. "
+                        "or values. Return JSON only with a terms array, e.g. terms: [term1, term2]. "
                         "Maximum 12 short terms."
                     )},
                     {"role": "user", "content": query[:1000]}
