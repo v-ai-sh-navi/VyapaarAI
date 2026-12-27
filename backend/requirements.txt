@@ -5,3 +5,5 @@ python-multipart==0.0.20
 pydantic==2.10.6
 pydantic-settings==2.8.1
 supabase==2.13.0
+
+sentence-transformers==3.4.1

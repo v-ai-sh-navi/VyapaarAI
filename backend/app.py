@@ -252,3 +252,209 @@ async def understand(payload: dict, uid: str=Depends(merchant_id)):
             return data
     except httpx.HTTPStatusError as e: print("GROQ ERROR",e.response.status_code,e.response.text[:800]); raise HTTPException(502,f"AI provider error ({e.response.status_code})")
     except Exception as e: print("GROQ ERROR",repr(e)); raise HTTPException(502,"Could not understand the command. Please try again or enter manually.")
+
+
+# ---------------------------------------------------------------------------
+# VyapaarAI V2: unified assistant, hybrid business search and guarded actions
+# ---------------------------------------------------------------------------
+import uuid as _uuid
+from difflib import SequenceMatcher
+
+class AgentRequest(BaseModel):
+    text: str = Field(min_length=2, max_length=3000)
+
+class AgentConfirm(BaseModel):
+    action_id: str
+
+def _norm(value):
+    return re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+
+def _business_documents(uid):
+    """Build a tenant-scoped search corpus from live business records."""
+    docs = []
+    for p in rows("products", uid):
+        docs.append({"kind":"product","id":p["id"],"title":p["name"],
+          "text":f"product inventory {p['name']} sku {p.get('sku') or ''} price {p.get('selling_price')} stock {p.get('stock_qty')} {p.get('unit') or ''} low stock threshold {p.get('low_stock_threshold')}","record":p})
+    for c in rows("customers", uid):
+        docs.append({"kind":"customer","id":c["id"],"title":c["name"],
+          "text":f"customer {c['name']} phone {c.get('phone') or ''} khata udhaar credit outstanding balance {c.get('outstanding_balance',0)}","record":c})
+    for b in rows("bills", uid):
+        docs.append({"kind":"bill","id":b["id"],"title":b.get("invoice_number") or "Invoice",
+          "text":f"bill invoice {b.get('invoice_number')} customer {b.get('customer_name')} total {b.get('total_amount')} received {b.get('amount_received')} pending {b.get('pending_amount')} status {b.get('payment_status')} date {b.get('created_at')}","record":b})
+        items=db.table("bill_items").select("*").eq("bill_id",b["id"]).eq("merchant_id",uid).execute().data or []
+        for item in items:
+            docs.append({"kind":"bill_item","id":item["id"],"title":item["product_name"],
+              "text":f"invoice line item {item['product_name']} quantity {item['quantity']} unit price {item['unit_price']} subtotal {item['subtotal']} bill {b.get('invoice_number')} customer {b.get('customer_name')}","record":item})
+    for pay in rows("payment_records", uid):
+        docs.append({"kind":"payment","id":pay["id"],"title":"Payment "+str(pay.get("method") or ""),
+          "text":f"payment receipt {pay.get('amount')} method {pay.get('method')} reference {pay.get('reference')} source {pay.get('source')} status {pay.get('match_status')} bill {pay.get('bill_id')}","record":pay})
+    # Khata ledger is optional during migration; search it when installed.
+    try:
+        entries=db.table("khata_entries").select("*").eq("merchant_id",uid).order("created_at",desc=True).limit(500).execute().data or []
+        for e in entries:
+            docs.append({"kind":"khata_entry","id":e["id"],"title":e.get("description") or "Khata entry",
+              "text":f"khata ledger {e.get('entry_type')} amount {e.get('amount')} customer {e.get('customer_name')} description {e.get('description')} date {e.get('created_at')}","record":e})
+    except Exception:
+        pass
+    return docs
+
+_SEARCH_SYNONYMS = {
+ "udhaar":["credit","khata","due","pending","owes","outstanding","baaki"],
+ "payment":["paid","receipt","received","collection","transaction"],
+ "stock":["inventory","quantity","available","items","product"],
+ "sales":["revenue","turnover","bills","invoices","business"],
+ "customer":["buyer","client","person","party"]
+}
+def _expanded_query(q):
+    terms=set(_norm(q).split())
+    for key, vals in _SEARCH_SYNONYMS.items():
+        if key in terms or any(v in terms for v in vals):
+            terms.add(key); terms.update(vals)
+    return terms
+
+def _hybrid_search(query, docs, limit=12):
+    """BM25-style lexical ranking plus optional SentenceTransformer cosine similarity.
+    The embedding model is lazy-loaded; lexical search remains available offline.
+    """
+    if not docs: return []
+    qterms=_expanded_query(query)
+    tokenized=[_norm(d["text"]).split() for d in docs]
+    n=len(docs); avg=sum(map(len,tokenized))/max(n,1)
+    df={}
+    for tokens in tokenized:
+        for term in set(tokens): df[term]=df.get(term,0)+1
+    scores=[]
+    for i,tokens in enumerate(tokenized):
+        tf={}
+        for t in tokens: tf[t]=tf.get(t,0)+1
+        score=0.0
+        for term in qterms:
+            freq=tf.get(term,0)
+            if freq:
+                idf=__import__("math").log(1+(n-df.get(term,0)+0.5)/(df.get(term,0)+0.5))
+                score += idf*(freq*2.2)/(freq+1.2*(0.25+0.75*len(tokens)/max(avg,1)))
+        if score: scores.append((score,i))
+    # Optional semantic reranking. Model is cached by the sentence-transformers library.
+    try:
+        from sentence_transformers import SentenceTransformer, util
+        global _VYAPAAR_EMBEDDER
+        try: _VYAPAAR_EMBEDDER
+        except NameError: _VYAPAAR_EMBEDDER=SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
+        texts=[query]+[d["text"] for d in docs]
+        vectors=_VYAPAAR_EMBEDDER.encode(texts,normalize_embeddings=True,show_progress_bar=False)
+        semantic=util.cos_sim(vectors[0],vectors[1:]).tolist()[0]
+        fused={i:0.0 for _,i in scores}
+        for rank,(_,i) in enumerate(sorted(scores,reverse=True),1): fused[i]=fused.get(i,0)+1/(60+rank)
+        sem_order=sorted(range(n),key=lambda i:semantic[i],reverse=True)[:min(n,30)]
+        for rank,i in enumerate(sem_order,1): fused[i]=fused.get(i,0)+1/(60+rank)
+        ranked=sorted(fused,key=fused.get,reverse=True)
+    except Exception:
+        ranked=[i for _,i in sorted(scores,reverse=True)]
+    return [{ "kind":docs[i]["kind"],"id":docs[i]["id"],"title":docs[i]["title"],
+              "snippet":docs[i]["text"][:280],"record":docs[i]["record"]} for i in ranked[:limit]]
+
+def _groq_json(system, user):
+    if not s.groq_api_key: raise HTTPException(503,"Groq is not configured. Add GROQ_API_KEY.")
+    try:
+        r=httpx.post("https://api.groq.com/openai/v1/chat/completions",
+          headers={"Authorization":f"Bearer {s.groq_api_key}"},
+          json={"model":s.groq_model,"temperature":0,"response_format":{"type":"json_object"},
+            "messages":[{"role":"system","content":system},{"role":"user","content":user}]},timeout=35)
+        r.raise_for_status()
+        return json.loads(r.json()["choices"][0]["message"]["content"])
+    except httpx.HTTPStatusError as e:
+        print("GROQ AGENT ERROR",e.response.status_code,e.response.text[:600])
+        raise HTTPException(502,"AI provider request failed")
+    except HTTPException: raise
+    except Exception as e:
+        print("GROQ AGENT ERROR",repr(e)); raise HTTPException(502,"Assistant could not process that request")
+
+@app.get("/search")
+def business_search(q: str, limit: int=12, uid: str=Depends(merchant_id)):
+    if len(q.strip())<2: raise HTTPException(422,"Search query is too short")
+    docs=_business_documents(uid)
+    hits=_hybrid_search(q,docs,max(1,min(limit,30)))
+    # Exact financial/stock fields are returned from the database record, not inferred from embeddings.
+    return {"query":q,"results":[{"kind":h["kind"],"id":h["id"],"title":h["title"],"snippet":h["snippet"],"record":h["record"]} for h in hits]}
+
+@app.post("/agent")
+def unified_agent(payload: AgentRequest, uid: str=Depends(merchant_id)):
+    """Voice transcripts and typed prompts share this exact endpoint."""
+    text=payload.text.strip()
+    docs=_business_documents(uid)
+    hits=_hybrid_search(text,docs,10)
+    compact=[{"kind":h["kind"],"id":h["id"],"title":h["title"],"record":h["record"]} for h in hits]
+    system="""You are VyapaarAI, a careful business assistant. Return JSON only.
+Classify into: answer, record_customer_payment, add_inventory, create_customer, inventory_update, search.
+Never invent customer/product IDs, prices, stock, balances or amounts. Use only matching context records.
+For mutations return action with one allow-listed tool name and arguments. Allowed tools:
+record_customer_payment {customer_id,amount,method,description}; add_inventory {product_name,quantity,unit_price,unit};
+create_customer {name,phone}; inventory_update {product_id,stock_delta}.
+If an instruction is ambiguous, set needs_clarification true and ask one clear question.
+For payment commands, do not claim the payment is verified; merchant-entered recording only.
+Return keys: intent,answer,needs_clarification,clarification,action.
+For record_customer_payment, only select a customer when the context identifies exactly one. For add_inventory, only create a pending preview; do not execute.
+"""
+    parsed=_groq_json(system,"Merchant request: "+text+"\nRelevant tenant-owned business records (source of truth): "+json.dumps(compact,ensure_ascii=False,default=str))
+    action=parsed.get("action")
+    if parsed.get("needs_clarification") or not action:
+        return {"type":"answer","answer":parsed.get("answer") or parsed.get("clarification") or "Could you clarify what you want me to do?","needs_confirmation":False,"results":compact[:6]}
+    tool=action.get("tool")
+    args=action.get("arguments") or {}
+    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update"}
+    if tool not in allowed:
+        return {"type":"answer","answer":"I can help search and explain your business records, but that requested change is not currently supported.","needs_confirmation":False}
+    # Validate referenced IDs and arguments against current tenant-owned records.
+    preview={"tool":tool,"arguments":args,"request":text}
+    if tool=="record_customer_payment":
+        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
+        amount=float(args.get("amount") or 0)
+        if len(customer)!=1 or amount<=0: raise HTTPException(422,"I could not safely identify the customer or payment amount. Please clarify.")
+        preview["display"]={"customer":customer[0]["name"],"amount":amount,"method":args.get("method") or "cash","current_outstanding":customer[0].get("outstanding_balance",0)}
+    elif tool=="inventory_update":
+        product=db.table("products").select("*").eq("id",str(args.get("product_id",""))).eq("merchant_id",uid).execute().data or []
+        if len(product)!=1 or float(args.get("stock_delta") or 0)==0: raise HTTPException(422,"I could not safely identify the product or quantity change.")
+        preview["display"]={"product":product[0]["name"],"current_stock":product[0]["stock_qty"],"stock_delta":float(args["stock_delta"])}
+    elif tool=="add_inventory":
+        if not str(args.get("product_name") or "").strip() or float(args.get("quantity") or 0)<=0: raise HTTPException(422,"Product name and positive quantity are required.")
+        preview["display"]={"product":args["product_name"],"quantity":float(args["quantity"]),"unit_price":float(args.get("unit_price") or 0)}
+    elif tool=="create_customer":
+        if not str(args.get("name") or "").strip(): raise HTTPException(422,"Customer name is required.")
+        preview["display"]={"customer":args["name"],"phone":args.get("phone")}
+    action_id=str(_uuid.uuid4())
+    stored=insert("assistant_actions",{"action_id":action_id,"status":"pending","tool_name":tool,"arguments":args,"request_text":text,"preview":preview.get("display",{})},uid)
+    return {"type":"action_preview","action_id":action_id,"tool":tool,"preview":preview["display"],"message":"Review this change. Nothing has been modified yet.","needs_confirmation":True}
+
+@app.post("/agent/confirm")
+def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
+    found=db.table("assistant_actions").select("*").eq("action_id",payload.action_id).eq("merchant_id",uid).eq("status","pending").execute().data or []
+    if len(found)!=1: raise HTTPException(404,"Pending assistant action not found or already used")
+    action=found[0]; args=action["arguments"]; tool=action["tool_name"]
+    # Revalidate at execution time and use tenant-scoped writes.
+    if tool=="record_customer_payment":
+        cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
+        customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
+        new_balance=max(0,round(float(customer[0].get("outstanding_balance") or 0)-amount,2))
+        insert("payment_records",{"bill_id":None,"amount":amount,"method":args.get("method") if args.get("method") in ["cash","upi","card"] else "cash","reference":args.get("description"),"source":"merchant_entered","match_status":"matched"},uid)
+        update_owned("customers",cid,{"outstanding_balance":new_balance},uid)
+        result={"customer":customer[0]["name"],"payment_recorded":amount,"remaining_outstanding":new_balance,"note":"Merchant-entered record; not independently payment-verified."}
+    elif tool=="inventory_update":
+        pid=str(args.get("product_id")); product=db.table("products").select("*").eq("id",pid).eq("merchant_id",uid).execute().data or []
+        if len(product)!=1: raise HTTPException(409,"Product no longer exists.")
+        new_stock=round(float(product[0]["stock_qty"])+float(args.get("stock_delta") or 0),3)
+        if new_stock<0: raise HTTPException(409,"This change would make stock negative.")
+        update_owned("products",pid,{"stock_qty":new_stock},uid); result={"product":product[0]["name"],"stock_qty":new_stock}
+    elif tool=="add_inventory":
+        product=insert("products",{"name":str(args["product_name"]),"unit":str(args.get("unit") or "piece"),"selling_price":max(0,float(args.get("unit_price") or 0)),"stock_qty":float(args["quantity"]),"low_stock_threshold":5},uid)
+        result={"product":product["name"],"stock_qty":product["stock_qty"]}
+    elif tool=="create_customer":
+        customer=insert("customers",{"name":str(args["name"]),"phone":args.get("phone"),"outstanding_balance":0},uid)
+        result={"customer":customer["name"],"id":customer["id"]}
+    else: raise HTTPException(400,"Unsupported action")
+    update_owned("assistant_actions",action["id"],{"status":"confirmed","result":result},uid)
+    return {"status":"executed","result":result}
+
+@app.get("/agent/actions")
+def agent_actions(uid: str=Depends(merchant_id)):
+    return rows("assistant_actions",uid,"created_at",50)
