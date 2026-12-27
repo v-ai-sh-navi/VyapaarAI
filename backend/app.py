@@ -389,7 +389,7 @@ Classify into: answer, record_customer_payment, add_inventory, create_customer, 
 Never invent customer/product IDs, prices, stock, balances or amounts. Use only matching context records.
 For mutations return action with one allow-listed tool name and arguments. Allowed tools:
 record_customer_payment {customer_id,amount,method,description}; add_inventory {product_name,quantity,unit_price,unit};
-create_customer {name,phone}; inventory_update {product_id,stock_delta}.
+create_customer {name,phone}; inventory_update {product_id,stock_delta}; add_khata_credit {customer_id,amount,description}.
 If an instruction is ambiguous, set needs_clarification true and ask one clear question.
 For payment commands, do not claim the payment is verified; merchant-entered recording only.
 Return keys: intent,answer,needs_clarification,clarification,action.
@@ -401,7 +401,7 @@ For record_customer_payment, only select a customer when the context identifies 
         return {"type":"answer","answer":parsed.get("answer") or parsed.get("clarification") or "Could you clarify what you want me to do?","needs_confirmation":False,"results":compact[:6]}
     tool=action.get("tool")
     args=action.get("arguments") or {}
-    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update"}
+    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit"}
     if tool not in allowed:
         return {"type":"answer","answer":"I can help search and explain your business records, but that requested change is not currently supported.","needs_confirmation":False}
     # Validate referenced IDs and arguments against current tenant-owned records.
