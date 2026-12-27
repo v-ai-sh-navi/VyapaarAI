@@ -258,7 +258,6 @@ async def understand(payload: dict, uid: str=Depends(merchant_id)):
 # VyapaarAI V2: unified assistant, hybrid business search and guarded actions
 # ---------------------------------------------------------------------------
 import uuid as _uuid
-from difflib import SequenceMatcher
 
 class AgentRequest(BaseModel):
     text: str = Field(min_length=2, max_length=3000)
@@ -312,46 +311,73 @@ def _expanded_query(q):
             terms.add(key); terms.update(vals)
     return terms
 
-def _hybrid_search(query, docs, limit=12):
-    """BM25-style lexical ranking plus optional SentenceTransformer cosine similarity.
-    The embedding model is lazy-loaded; lexical search remains available offline.
-    """
-    if not docs: return []
-    qterms=_expanded_query(query)
-    tokenized=[_norm(d["text"]).split() for d in docs]
-    n=len(docs); avg=sum(map(len,tokenized))/max(n,1)
-    df={}
-    for tokens in tokenized:
-        for term in set(tokens): df[term]=df.get(term,0)+1
-    scores=[]
-    for i,tokens in enumerate(tokenized):
-        tf={}
-        for t in tokens: tf[t]=tf.get(t,0)+1
-        score=0.0
-        for term in qterms:
-            freq=tf.get(term,0)
-            if freq:
-                idf=__import__("math").log(1+(n-df.get(term,0)+0.5)/(df.get(term,0)+0.5))
-                score += idf*(freq*2.2)/(freq+1.2*(0.25+0.75*len(tokens)/max(avg,1)))
-        if score: scores.append((score,i))
-    # Optional semantic reranking. Model is cached by the sentence-transformers library.
+def _semantic_query_terms(query):
+    """Use Groq for lightweight semantic query expansion; never load local models."""
+    if not s.groq_api_key:
+        return []
     try:
-        from sentence_transformers import SentenceTransformer, util
-        global _VYAPAAR_EMBEDDER
-        try: _VYAPAAR_EMBEDDER
-        except NameError: _VYAPAAR_EMBEDDER=SentenceTransformer("sentence-transformers/all-MiniLM-L6-v2")
-        texts=[query]+[d["text"] for d in docs]
-        vectors=_VYAPAAR_EMBEDDER.encode(texts,normalize_embeddings=True,show_progress_bar=False)
-        semantic=util.cos_sim(vectors[0],vectors[1:]).tolist()[0]
-        fused={i:0.0 for _,i in scores}
-        for rank,(_,i) in enumerate(sorted(scores,reverse=True),1): fused[i]=fused.get(i,0)+1/(60+rank)
-        sem_order=sorted(range(n),key=lambda i:semantic[i],reverse=True)[:min(n,30)]
-        for rank,i in enumerate(sem_order,1): fused[i]=fused.get(i,0)+1/(60+rank)
-        ranked=sorted(fused,key=fused.get,reverse=True)
-    except Exception:
-        ranked=[i for _,i in sorted(scores,reverse=True)]
-    return [{ "kind":docs[i]["kind"],"id":docs[i]["id"],"title":docs[i]["title"],
-              "snippet":docs[i]["text"][:280],"record":docs[i]["record"]} for i in ranked[:limit]]
+        response = httpx.post(
+            "https://api.groq.com/openai/v1/chat/completions",
+            headers={"Authorization": f"Bearer {s.groq_api_key}"},
+            json={
+                "model": s.groq_model, "temperature": 0, "max_tokens": 120,
+                "response_format": {"type": "json_object"},
+                "messages": [
+                    {"role": "system", "content": (
+                        "Convert the merchant's search into concise retrieval terms. "
+                        "Include synonyms and paraphrases across inventory, customers, "
+                        "bills, payments, Khata and sales. Do not answer or invent names "
+                        "or values. Return JSON only: {\\"terms\\":[\\"term1\\",\\"term2\\"]}. "
+                        "Maximum 12 short terms."
+                    )},
+                    {"role": "user", "content": query[:1000]}
+                ]
+            },
+            timeout=8
+        )
+        response.raise_for_status()
+        terms = json.loads(response.json()["choices"][0]["message"]["content"]).get("terms", [])
+        if not isinstance(terms, list):
+            return []
+        return [_norm(term) for term in terms[:12] if isinstance(term, str) and term.strip()]
+    except Exception as exc:
+        print("SEMANTIC QUERY EXPANSION FALLBACK", repr(exc))
+        return []
+
+
+def _hybrid_search(query, docs, limit=12, semantic_terms=None):
+    """Memory-light semantic-assisted retrieval using query expansion + BM25."""
+    if not docs:
+        return []
+    qterms = _expanded_query(query)
+    for term in (semantic_terms or []):
+        qterms.update(_norm(term).split())
+    tokenized = [_norm(d["text"]).split() for d in docs]
+    n = len(docs)
+    avg = sum(map(len, tokenized)) / max(n, 1)
+    df = {}
+    for tokens in tokenized:
+        for term in set(tokens):
+            df[term] = df.get(term, 0) + 1
+    scores = []
+    for i, tokens in enumerate(tokenized):
+        tf = {}
+        for token in tokens:
+            tf[token] = tf.get(token, 0) + 1
+        score = 0.0
+        for term in qterms:
+            freq = tf.get(term, 0)
+            if freq:
+                idf = __import__("math").log(1 + (n - df.get(term, 0) + 0.5) / (df.get(term, 0) + 0.5))
+                score += idf * (freq * 2.2) / (freq + 1.2 * (0.25 + 0.75 * len(tokens) / max(avg, 1)))
+        if score:
+            scores.append((score, i))
+    ranked = [i for _, i in sorted(scores, reverse=True)]
+    return [{
+        "kind": docs[i]["kind"], "id": docs[i]["id"], "title": docs[i]["title"],
+        "snippet": docs[i]["text"][:280], "record": docs[i]["record"]
+    } for i in ranked[:limit]]
+
 
 def _groq_json(system, user):
     if not s.groq_api_key: raise HTTPException(503,"Groq is not configured. Add GROQ_API_KEY.")
@@ -373,7 +399,8 @@ def _groq_json(system, user):
 def business_search(q: str, limit: int=12, uid: str=Depends(merchant_id)):
     if len(q.strip())<2: raise HTTPException(422,"Search query is too short")
     docs=_business_documents(uid)
-    hits=_hybrid_search(q,docs,max(1,min(limit,30)))
+    semantic_terms=_semantic_query_terms(q)
+    hits=_hybrid_search(q,docs,max(1,min(limit,30)),semantic_terms)
     # Exact financial/stock fields are returned from the database record, not inferred from embeddings.
     return {"query":q,"results":[{"kind":h["kind"],"id":h["id"],"title":h["title"],"snippet":h["snippet"],"record":h["record"]} for h in hits]}
 
@@ -382,7 +409,8 @@ def unified_agent(payload: AgentRequest, uid: str=Depends(merchant_id)):
     """Voice transcripts and typed prompts share this exact endpoint."""
     text=payload.text.strip()
     docs=_business_documents(uid)
-    hits=_hybrid_search(text,docs,10)
+    semantic_terms=_semantic_query_terms(text)
+    hits=_hybrid_search(text,docs,10,semantic_terms)
     compact=[{"kind":h["kind"],"id":h["id"],"title":h["title"],"record":h["record"]} for h in hits]
     system="""You are VyapaarAI, a careful business assistant. Return JSON only.
 Classify into: answer, record_customer_payment, add_inventory, create_customer, inventory_update, search.
