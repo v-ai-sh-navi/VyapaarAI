@@ -445,7 +445,10 @@ Do not turn questions/searches into mutations. If no mutation is requested, retu
 For payment commands, state these are merchant-entered records, not independently verified.
 Return no more than 10 actions. Do not merge distinct requests unless they are clearly one transaction.
 """
-    parsed=_groq_json(system,"Merchant request: "+text+"\nRelevant tenant-owned business records: "+json.dumps(compact,ensure_ascii=False,default=str))
+    inventory_catalog=[{"name":p["name"],"unit":p.get("unit") or "piece","selling_price":p.get("selling_price"),"stock_qty":p.get("stock_qty")} for p in rows("products",uid)]
+    customer_names=[x["name"] for x in rows("customers",uid)]
+    context={"search_results":compact,"inventory_catalog":inventory_catalog,"customer_names":customer_names}
+    parsed=_groq_json(system,"Merchant request: "+text+"\\nMerchant records (use product/customer names, never ask for database IDs): "+json.dumps(context,ensure_ascii=False,default=str))
     if parsed.get("needs_clarification"):
         return {"type":"clarification","answer":parsed.get("clarification") or parsed.get("answer") or "Please clarify one detail before I prepare these changes.","needs_confirmation":False,"results":compact[:6]}
     actions=parsed.get("actions") or []
