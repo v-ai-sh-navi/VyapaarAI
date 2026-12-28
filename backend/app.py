@@ -505,8 +505,12 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
         current_balance=round(float(customer[0].get("outstanding_balance") or 0),2)
         if amount>current_balance: raise HTTPException(422,f"Repayment ₹{amount:.2f} exceeds {customer[0]['name']}'s outstanding balance of ₹{current_balance:.2f}.")
         new_balance=round(current_balance-amount,2)
-        insert("payment_records",{"bill_id":None,"amount":amount,"method":args.get("method") if args.get("method") in ["cash","upi","card"] else "cash","reference":args.get("description"),"source":"merchant_entered","match_status":"matched"},uid)
-        insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"payment","amount":amount,"description":args.get("description") or "Payment recorded by assistant"},uid)
+        method=args.get("method") if args.get("method") in ["cash","upi","card"] else None
+        description=args.get("description") or "Payment recorded by assistant"
+        if method: description=f"{description} (method: {method})"
+        # Khata repayments are ledger entries, not bill-linked payment_records.
+        # payment_records.bill_id is NOT NULL and is reserved for invoice payments.
+        insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"payment","amount":amount,"description":description},uid)
         update_owned("customers",cid,{"outstanding_balance":new_balance},uid)
         result={"customer":customer[0]["name"],"payment_recorded":amount,"remaining_outstanding":new_balance,"note":"Merchant-entered record; not independently payment-verified."}
     elif tool=="add_khata_credit":
