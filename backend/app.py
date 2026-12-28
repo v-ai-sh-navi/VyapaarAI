@@ -418,63 +418,79 @@ def business_search(q: str, limit: int=12, uid: str=Depends(merchant_id)):
 
 @app.post("/agent")
 def unified_agent(payload: AgentRequest, uid: str=Depends(merchant_id)):
-    """Voice transcripts and typed prompts share this exact endpoint."""
+    """Understand a compound voice/text request and prepare every safe mutation for one review."""
     text=payload.text.strip()
     docs=_business_documents(uid)
     semantic_terms=_semantic_query_terms(text)
-    hits=_hybrid_search(text,docs,10,semantic_terms)
+    hits=_hybrid_search(text,docs,20,semantic_terms)
     compact=[{"kind":h["kind"],"id":h["id"],"title":h["title"],"record":h["record"]} for h in hits]
-    system="""You are VyapaarAI, a careful business assistant. Return JSON only.
-Classify into: answer, record_customer_payment, add_inventory, create_customer, inventory_update, search.
-Never invent customer/product IDs, prices, stock, balances or amounts. Use only matching context records.
-For mutations return action with one allow-listed tool name and arguments. Allowed tools:
-record_customer_payment {customer_id,amount,method,description}; add_inventory {product_name,quantity,unit_price,unit};
-create_customer {name,phone}; inventory_update {product_id,stock_delta}; add_khata_credit {customer_id,amount,description}; set_khata_balance {customer_id,new_balance,description}.
-For add_khata_credit, use when the merchant says a customer took goods on credit, owes an amount, or add Udhaar; identify exactly one customer and a positive amount. For record_customer_payment, use when a customer paid/repaid an amount; this reduces outstanding balance. For set_khata_balance, use only when the merchant explicitly asks to correct, edit, set or replace the total outstanding balance; new_balance is the final total, not a delta. Never guess customer IDs or amounts. If an instruction is ambiguous, set needs_clarification true and ask one clear question.
-For payment commands, do not claim the payment is verified; merchant-entered recording only.
-Return keys: intent,answer,needs_clarification,clarification,action.
-For record_customer_payment, only select a customer when the context identifies exactly one. For add_inventory, only create a pending preview; do not execute.
+    system="""You are VyapaarAI, a careful merchant assistant. Return JSON only.
+A single message may contain MULTIPLE independent requests. Extract ALL of them in order.
+Return keys: answer, needs_clarification, clarification, actions (array).
+Each action is {tool,arguments}. Allowed tools and arguments:
+record_customer_payment {customer_id,amount,method,description}
+add_inventory {product_name,quantity,unit_price,unit}
+create_customer {name,phone}
+inventory_update {product_id,stock_delta}
+add_khata_credit {customer_id,amount,description}
+set_khata_balance {customer_id,new_balance,description}
+Use only IDs from supplied tenant records. Never invent IDs, amounts, prices, stock or balances.
+Udhaar/credit owed => add_khata_credit. Customer repaid/paid against Khata => record_customer_payment.
+Explicitly correct/set/replace total outstanding => set_khata_balance; new_balance is final total.
+Inventory additions/stock changes and customer creation are separate actions when requested.
+If ANY requested action lacks a uniquely identifiable customer/product or required amount, set needs_clarification=true and ask concise clarification; do not silently omit it or prepare a partial batch.
+Do not turn questions/searches into mutations. If no mutation is requested, return actions=[] and answer the question.
+For payment commands, state these are merchant-entered records, not independently verified.
+Return no more than 10 actions. Do not merge distinct requests unless they are clearly one transaction.
 """
-    parsed=_groq_json(system,"Merchant request: "+text+"\nRelevant tenant-owned business records (source of truth): "+json.dumps(compact,ensure_ascii=False,default=str))
-    action=parsed.get("action")
-    if parsed.get("needs_clarification") or not action:
-        return {"type":"answer","answer":parsed.get("answer") or parsed.get("clarification") or "Could you clarify what you want me to do?","needs_confirmation":False,"results":compact[:6]}
-    tool=action.get("tool")
-    args=action.get("arguments") or {}
+    parsed=_groq_json(system,"Merchant request: "+text+"\nRelevant tenant-owned business records: "+json.dumps(compact,ensure_ascii=False,default=str))
+    if parsed.get("needs_clarification"):
+        return {"type":"clarification","answer":parsed.get("clarification") or parsed.get("answer") or "Please clarify one detail before I prepare these changes.","needs_confirmation":False,"results":compact[:6]}
+    actions=parsed.get("actions") or []
+    if not actions:
+        return {"type":"answer","answer":parsed.get("answer") or "I couldn't identify a change to make. Could you rephrase?","needs_confirmation":False,"results":compact[:6]}
+    if len(actions)>10: raise HTTPException(422,"Please split this into batches of 10 or fewer changes.")
     allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit","set_khata_balance"}
-    if tool not in allowed:
-        return {"type":"answer","answer":"I can help search and explain your business records, but that requested change is not currently supported.","needs_confirmation":False}
-    # Validate referenced IDs and arguments against current tenant-owned records.
-    preview={"tool":tool,"arguments":args,"request":text}
-    if tool=="record_customer_payment":
-        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
-        amount=float(args.get("amount") or 0)
-        if len(customer)!=1 or amount<=0: raise HTTPException(422,"I could not safely identify the customer or payment amount. Please clarify.")
-        preview["display"]={"customer":customer[0]["name"],"amount":amount,"method":args.get("method") or "cash","current_outstanding":customer[0].get("outstanding_balance",0)}
-    elif tool=="inventory_update":
-        product=db.table("products").select("*").eq("id",str(args.get("product_id",""))).eq("merchant_id",uid).execute().data or []
-        if len(product)!=1 or float(args.get("stock_delta") or 0)==0: raise HTTPException(422,"I could not safely identify the product or quantity change.")
-        preview["display"]={"product":product[0]["name"],"current_stock":product[0]["stock_qty"],"stock_delta":float(args["stock_delta"])}
-    elif tool=="add_khata_credit":
-        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
-        amount=float(args.get("amount") or 0)
-        if len(customer)!=1 or amount<=0: raise HTTPException(422,"I could not safely identify the customer or credit amount.")
-        preview["display"]={"customer":customer[0]["name"],"credit_amount":amount,"current_outstanding":customer[0].get("outstanding_balance",0),"description":args.get("description") or "Credit added by assistant"}
-    elif tool=="set_khata_balance":
-        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
-        new_balance=float(args.get("new_balance") if args.get("new_balance") is not None else -1)
-        if len(customer)!=1 or new_balance<0: raise HTTPException(422,"I could not safely identify the customer or valid new balance.")
-        current=float(customer[0].get("outstanding_balance") or 0)
-        preview["display"]={"customer":customer[0]["name"],"current_outstanding":current,"new_outstanding":new_balance,"change":round(new_balance-current,2),"description":args.get("description") or "Khata balance adjusted by assistant"}
-    elif tool=="add_inventory":
-        if not str(args.get("product_name") or "").strip() or float(args.get("quantity") or 0)<=0: raise HTTPException(422,"Product name and positive quantity are required.")
-        preview["display"]={"product":args["product_name"],"quantity":float(args["quantity"]),"unit_price":float(args.get("unit_price") or 0)}
-    elif tool=="create_customer":
-        if not str(args.get("name") or "").strip(): raise HTTPException(422,"Customer name is required.")
-        preview["display"]={"customer":args["name"],"phone":args.get("phone")}
-    action_id=str(_uuid.uuid4())
-    stored=insert("assistant_actions",{"action_id":action_id,"status":"pending","tool_name":tool,"arguments":args,"request_text":text,"preview":preview.get("display",{})},uid)
-    return {"type":"action_preview","action_id":action_id,"tool":tool,"preview":preview["display"],"message":"Review this change. Nothing has been modified yet.","needs_confirmation":True}
+    prepared=[]
+    for action in actions:
+        tool=action.get("tool"); args=action.get("arguments") or {}
+        if tool not in allowed: raise HTTPException(422,"One requested operation is not supported. No changes were made.")
+        display={}
+        if tool in {"record_customer_payment","add_khata_credit","set_khata_balance"}:
+            customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
+            if len(customer)!=1: raise HTTPException(422,"I couldn't uniquely identify a customer for every request. Please include the customer's full name. No changes were made.")
+            if tool=="record_customer_payment":
+                amount=float(args.get("amount") or 0)
+                current=float(customer[0].get("outstanding_balance") or 0)
+                if amount<=0 or amount>current: raise HTTPException(422,f"Repayment for {customer[0]['name']} must be positive and no greater than their outstanding balance ₹{current:.2f}. No changes were made.")
+                display={"customer":customer[0]["name"],"amount":amount,"method":args.get("method") or "cash","current_outstanding":current}
+            elif tool=="add_khata_credit":
+                amount=float(args.get("amount") or 0)
+                if amount<=0: raise HTTPException(422,"Every Udhaar amount must be positive. No changes were made.")
+                display={"customer":customer[0]["name"],"credit_amount":amount,"current_outstanding":customer[0].get("outstanding_balance",0),"description":args.get("description") or "Credit added by assistant"}
+            else:
+                new_balance=float(args.get("new_balance") if args.get("new_balance") is not None else -1)
+                if new_balance<0: raise HTTPException(422,"Every corrected balance must be non-negative. No changes were made.")
+                current=float(customer[0].get("outstanding_balance") or 0)
+                display={"customer":customer[0]["name"],"current_outstanding":current,"new_outstanding":new_balance,"change":round(new_balance-current,2),"description":args.get("description") or "Khata balance adjusted by assistant"}
+        elif tool=="inventory_update":
+            product=db.table("products").select("*").eq("id",str(args.get("product_id",""))).eq("merchant_id",uid).execute().data or []
+            delta=float(args.get("stock_delta") or 0)
+            if len(product)!=1 or delta==0 or float(product[0].get("stock_qty") or 0)+delta<0:
+                raise HTTPException(422,"A stock update has an invalid product or quantity. No changes were made.")
+            display={"product":product[0]["name"],"current_stock":product[0]["stock_qty"],"stock_delta":delta}
+        elif tool=="add_inventory":
+            qty=float(args.get("quantity") or 0)
+            if not str(args.get("product_name") or "").strip() or qty<=0:
+                raise HTTPException(422,"An inventory addition is missing its product or positive quantity. No changes were made.")
+            display={"product":args["product_name"],"quantity":qty,"unit_price":float(args.get("unit_price") or 0)}
+        elif tool=="create_customer":
+            if not str(args.get("name") or "").strip(): raise HTTPException(422,"A customer creation is missing a name. No changes were made.")
+            display={"customer":args["name"],"phone":args.get("phone")}
+        action_id=str(_uuid.uuid4())
+        insert("assistant_actions",{"action_id":action_id,"status":"pending","tool_name":tool,"arguments":args,"request_text":text,"preview":display},uid)
+        prepared.append({"action_id":action_id,"tool":tool,"preview":display})
+    return {"type":"action_batch_preview","actions":prepared,"message":"Review every requested change. Nothing has been modified yet.","needs_confirmation":True}
 
 @app.post("/agent/confirm")
 def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
