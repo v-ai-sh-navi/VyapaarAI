@@ -428,13 +428,15 @@ def unified_agent(payload: AgentRequest, uid: str=Depends(merchant_id)):
 A single message may contain MULTIPLE independent requests. Extract ALL of them in order.
 Return keys: answer, needs_clarification, clarification, actions (array).
 Each action is {tool,arguments}. Allowed tools and arguments:
+create_sale {customer_name,items:[{product_name,quantity,unit}],payments:{cash,upi,card},pending_reason}. Use this for a customer's purchase or sale. Refer to products by their names exactly as shown in the merchant inventory; NEVER ask the merchant for a product ID. Do not invent a product, price or amount. Do not include a product ID. If a customer name is given, use customer_name; the backend will match an existing customer or offer to create a new record. Phone is optional and must never be requested just to record a sale.
 record_customer_payment {customer_id,amount,method,description}
 add_inventory {product_name,quantity,unit_price,unit}
 create_customer {name,phone}. Phone is OPTIONAL: create the customer with phone=null or omit phone when the merchant has not provided one. NEVER ask for a phone number just to create a customer or open a Khata; ask only if the merchant explicitly wants to save a phone number.
 inventory_update {product_id,stock_delta}
 add_khata_credit {customer_id,amount,description}
 set_khata_balance {customer_id,new_balance,description}
-Use only IDs from supplied tenant records. Never invent IDs, amounts, prices, stock or balances.
+For a sale, extract all explicitly stated payment amounts by method. If the merchant says the remaining amount is udhaar/credit, set pending_reason=udhaar. If payment or credit status is unclear, set needs_clarification=true and ask one short question. Never invent payment amounts or prices.
+Use only IDs from supplied tenant records for tools that require IDs. Never invent IDs, amounts, prices, stock or balances.
 Udhaar/credit owed => add_khata_credit. Customer repaid/paid against Khata => record_customer_payment. Understand natural Hindi/Hinglish phrasing too: for example, 'Anshul ne 160 rupay de diye', 'Anshul ne paise de diye', 'Anshul paid 160', or 'Anshul has cleared his udhaar' means the customer made a repayment; map it to record_customer_payment with the exact stated amount and method if supplied. Never infer a payment amount if it is not stated; ask for clarification.
 Explicitly correct/set/replace total outstanding => set_khata_balance; new_balance is final total.
 Inventory additions/stock changes and customer creation are separate actions when requested.
@@ -450,14 +452,68 @@ Return no more than 10 actions. Do not merge distinct requests unless they are c
     if not actions:
         return {"type":"answer","answer":parsed.get("answer") or "I couldn't identify a change to make. Could you rephrase?","needs_confirmation":False,"results":compact[:6]}
     if len(actions)>10: raise HTTPException(422,"Please split this into batches of 10 or fewer changes.")
-    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit","set_khata_balance"}
+    allowed={"create_sale","record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit","set_khata_balance"}
     prepared=[]
     pending_customer_names=[]
     for action in actions:
         tool=action.get("tool"); args=action.get("arguments") or {}
         if tool not in allowed: raise HTTPException(422,"One requested operation is not supported. No changes were made.")
         display={}
-        if tool in {"record_customer_payment","add_khata_credit","set_khata_balance"}:
+        if tool=="create_sale":
+            raw_items=args.get("items") or []
+            if not raw_items:
+                return {"type":"clarification","answer":"Which product and quantity did the customer buy?","needs_confirmation":False,"results":[]}
+            inventory=rows("products",uid)
+            resolved_items=[]
+            for requested in raw_items:
+                requested_name=str(requested.get("product_name") or "").strip()
+                quantity=float(requested.get("quantity") or 0)
+                if not requested_name or quantity<=0:
+                    return {"type":"clarification","answer":"Please tell me the product name and quantity for each item.","needs_confirmation":False,"results":[]}
+                needle=_norm(requested_name)
+                exact=[p for p in inventory if _norm(p.get("name"))==needle]
+                matches=exact or [p for p in inventory if needle and (needle in _norm(p.get("name")) or _norm(p.get("name")) in needle)]
+                if len(matches)!=1:
+                    choices=", ".join(p["name"] for p in inventory[:12]) or "no products yet"
+                    question=(f"I couldn't match '{requested_name}' to one inventory item. Your inventory includes: {choices}. Which item did you mean?")
+                    return {"type":"clarification","answer":question,"needs_confirmation":False,"results":[]}
+                product=matches[0]
+                if float(product.get("stock_qty") or 0)<quantity:
+                    return {"type":"clarification","answer":f"Only {product.get('stock_qty')} {product.get('unit') or 'units'} of {product['name']} are in stock. Should I record a smaller quantity?","needs_confirmation":False,"results":[]}
+                price=float(product.get("selling_price") or 0)
+                if price<=0:
+                    return {"type":"clarification","answer":f"What is the selling price for {product['name']}? It isn't set in your inventory yet.","needs_confirmation":False,"results":[]}
+                resolved_items.append({"product_id":product["id"],"product_name":product["name"],"quantity":quantity,"unit":product.get("unit") or requested.get("unit") or "piece","unit_price":price,"subtotal":round(quantity*price,2)})
+            customer_name=str(args.get("customer_name") or "").strip()
+            customer_id=None
+            customer_label=customer_name or "Walk-in customer"
+            if customer_name:
+                matches=[x for x in rows("customers",uid) if _norm(x.get("name"))==_norm(customer_name)]
+                if len(matches)>1:
+                    return {"type":"clarification","answer":f"I found more than one customer named {customer_name}. Please identify the correct customer.","needs_confirmation":False,"results":[]}
+                if matches:
+                    customer_id=matches[0]["id"]; customer_label=matches[0]["name"]
+                else:
+                    customer_label=f"{customer_name} (new customer record; no phone required)"
+            payments=args.get("payments") or {}
+            if not isinstance(payments,dict) or any(k not in {"cash","upi","card"} for k in payments):
+                return {"type":"clarification","answer":"Was the payment made by cash, UPI or card, and how much was received?","needs_confirmation":False,"results":[]}
+            payments={k:round(float(v or 0),2) for k,v in payments.items() if float(v or 0)>0}
+            total=round(sum(x["subtotal"] for x in resolved_items),2)
+            received=round(sum(payments.values()),2)
+            if received>total:
+                return {"type":"clarification","answer":f"The recorded payment ₹{received:.2f} is higher than the bill total ₹{total:.2f}. Please clarify the amount received.","needs_confirmation":False,"results":[]}
+            pending=round(total-received,2)
+            pending_reason=args.get("pending_reason") if args.get("pending_reason") in {"udhaar","unresolved","none"} else ("none" if pending==0 else "unresolved")
+            if pending>0 and pending_reason=="unresolved":
+                return {"type":"clarification","answer":f"The bill total is ₹{total:.2f} and ₹{received:.2f} was received. Should I record the remaining ₹{pending:.2f} as Udhaar?","needs_confirmation":False,"results":[]}
+            args["_resolved_items"]=resolved_items
+            args["_resolved_customer_id"]=customer_id
+            args["customer_name"]=customer_name or None
+            args["payments"]=payments
+            args["pending_reason"]=pending_reason
+            display={"customer":customer_label,"items":[{"product":x["product_name"],"quantity":x["quantity"],"unit":x["unit"],"unit_price":x["unit_price"],"subtotal":x["subtotal"]} for x in resolved_items],"bill_total":total,"payments":payments,"amount_received":received,"udhaar":pending if pending_reason=="udhaar" else 0,"remaining":pending}
+        elif tool in {"record_customer_payment","add_khata_credit","set_khata_balance"}:
             raw_customer_id=str(args.get("customer_id") or "").strip()
             try:
                 _uuid.UUID(raw_customer_id)
@@ -515,7 +571,19 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
     if len(found)!=1: raise HTTPException(404,"Pending assistant action not found or already used")
     action=found[0]; args=action["arguments"]; tool=action["tool_name"]
     # Revalidate at execution time and use tenant-scoped writes.
-    if tool=="record_customer_payment":
+    if tool=="create_sale":
+        resolved=args.get("_resolved_items") or []
+        if not resolved: raise HTTPException(409,"Sale preview is missing resolved inventory items. Please prepare it again.")
+        bill_input=BillIn(
+            customer_id=args.get("_resolved_customer_id"),
+            customer_name=args.get("customer_name"),
+            items=[ItemIn(product_id=x["product_id"],product_name=x["product_name"],quantity=float(x["quantity"]),unit=x["unit"],unit_price=float(x["unit_price"])) for x in resolved],
+            payments=args.get("payments") or {},
+            pending_reason=args.get("pending_reason") or "unresolved"
+        )
+        sale=create_bill(bill_input,uid)
+        result={"customer":args.get("customer_name") or "Walk-in customer","invoice_number":sale["bill"].get("invoice_number"),"bill_total":sale["bill"].get("total_amount"),"amount_received":sale["bill"].get("amount_received"),"remaining":sale["bill"].get("pending_amount"),"payment_status":sale["bill"].get("payment_status"),"items":resolved}
+    elif tool=="record_customer_payment":
         cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
         customer_ref=args.get("_customer_name_ref")
         customer=(db.table("customers").select("*").eq("name",customer_ref).eq("merchant_id",uid).execute().data or []) if customer_ref else (db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or [])
