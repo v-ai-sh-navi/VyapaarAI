@@ -62,3 +62,69 @@ input:focus,textarea:focus,select:focus{border-color:#d8894c;box-shadow:0 0 0 3p
  .hero h1{font-size:24px}
  .hero-art{width:70px}
 }
+
+
+/* Paytm-inspired light-blue identity and animated soundbox companion */
+:root{color:#18334b;background:#f4f9fd}
+body{background:#f4f9fd}
+.sidebar{background:#fff;border-color:#e2edf5}
+.logo-mark{background:linear-gradient(145deg,#13b8e8,#0879bd);box-shadow:0 8px 20px #0879bd24}
+.sidebar nav button.active{background:#e6f6fd;color:#087eb8}
+.sidebar nav button:hover,.side-bottom button:hover{background:#f0f8fc}
+.eyebrow{color:#0788bf}
+.hero{background:linear-gradient(115deg,#087db9,#12b9e8)}
+.hero h1 em{color:#bdf1ff}
+.eyebrow.light{color:#c8f4ff}
+.metric-icon{background:#e6f7fd;color:#0788bf}
+.pill.blue{background:#e6f6fd;color:#087eb8}
+.primary{background:#0788c4;color:#fff}
+.primary:hover{background:#066d9e}
+.secondary{background:#eaf6fc;color:#0874a9;border-color:#d3eaf6}
+.link{color:#087db9}
+input:focus,textarea:focus,select:focus{border-color:#25a8d5;box-shadow:0 0 0 3px #25a8d51c}
+.mic-area{background:#f7fcff;border-color:#c5e5f2}
+.mic-button{background:#0788c4;box-shadow:0 8px 24px #0788c435}
+.examples button{background:#fff;border-color:#dcecf4;color:#41677e}
+.recommendation{background:#f4faff}
+.recommendation span{color:#0788bf}
+.ai-intent{background:#f1f9fd}
+.assistant-launcher{right:22px;bottom:18px;background:#087eb9;color:#fff;padding:7px 15px 7px 7px;gap:10px;box-shadow:0 10px 30px #075f9638;border:1px solid #ffffff55}
+.assistant-launcher:hover{background:#066d9e;transform:translateY(-2px)}
+.launcher-copy{display:grid;gap:2px;text-align:left}
+.launcher-copy b{font-size:12px}
+.launcher-copy small{font-size:9px;color:#d8f5ff;font-weight:500}
+.soundbox-mascot{display:inline-grid;place-items:center;width:54px;height:64px;flex:none;filter:drop-shadow(0 3px 2px #12334b28)}
+.soundbox-mascot svg{width:100%;height:100%;overflow:visible}
+.soundbox-mascot.small{width:42px;height:50px}
+.soundbox-walker{transform-origin:44px 52px;animation:soundbox-bob 1.8s ease-in-out infinite}
+.soundbox-walker path:nth-of-type(1){animation:soundbox-leg-left .55s ease-in-out infinite alternate;transform-origin:28px 78px}
+.soundbox-walker path:nth-of-type(2){animation:soundbox-leg-right .55s ease-in-out infinite alternate;transform-origin:59px 78px}
+@keyframes soundbox-bob{0%,100%{transform:translateY(0) rotate(-1deg)}50%{transform:translateY(-4px) rotate(1deg)}}
+@keyframes soundbox-leg-left{from{transform:rotate(-9deg)}to{transform:rotate(10deg)}}
+@keyframes soundbox-leg-right{from{transform:rotate(10deg)}to{transform:rotate(-9deg)}}
+.assistant-head{background:linear-gradient(110deg,#087db9,#12b9e8)}
+.assistant-brand{display:flex;align-items:center;gap:9px}
+.assistant-brand h3{margin:0}
+.assistant-brand p{margin:3px 0 0}
+.assistant-input button{background:#0788c4}
+.assistant-search button{background:#eaf6fc;color:#0874a9;border-color:#d3eaf6}
+@media(max-width:760px){
+ .assistant-launcher{right:12px;bottom:12px;padding:6px 12px 6px 6px}
+ .soundbox-mascot{width:48px;height:57px}
+ .assistant-panel{right:8px;bottom:68px;width:calc(100vw - 16px);max-height:calc(100dvh - 88px)}
+ .main{padding-bottom:88px}
+ .hero{gap:8px}
+ .hero-art{min-width:80px}
+ .topbar{gap:10px}
+ .topbar h2{font-size:19px}
+ .bill-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .bill-line label{min-width:0}
+}
+@media(max-width:390px){
+ .sidebar nav button{padding:8px;font-size:10px}
+ .metric strong{font-size:15px}
+ .hero{padding:18px}
+ .hero h1{font-size:24px}
+ .hero-art{width:70px}
+}
+@media(prefers-reduced-motion:reduce){.soundbox-walker,.soundbox-walker path{animation:none!important}}
