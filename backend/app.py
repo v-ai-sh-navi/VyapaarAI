@@ -435,7 +435,7 @@ inventory_update {product_id,stock_delta}
 add_khata_credit {customer_id,amount,description}
 set_khata_balance {customer_id,new_balance,description}
 Use only IDs from supplied tenant records. Never invent IDs, amounts, prices, stock or balances.
-Udhaar/credit owed => add_khata_credit. Customer repaid/paid against Khata => record_customer_payment.
+Udhaar/credit owed => add_khata_credit. Customer repaid/paid against Khata => record_customer_payment. Understand natural Hindi/Hinglish phrasing too: for example, 'Anshul ne 160 rupay de diye', 'Anshul ne paise de diye', 'Anshul paid 160', or 'Anshul has cleared his udhaar' means the customer made a repayment; map it to record_customer_payment with the exact stated amount and method if supplied. Never infer a payment amount if it is not stated; ask for clarification.
 Explicitly correct/set/replace total outstanding => set_khata_balance; new_balance is final total.
 Inventory additions/stock changes and customer creation are separate actions when requested.
 If ANY requested action lacks a uniquely identifiable customer/product or required amount, set needs_clarification=true and ask concise clarification; do not silently omit it or prepare a partial batch.
