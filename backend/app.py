@@ -29,6 +29,8 @@ app.add_middleware(
         "http://127.0.0.1:5173",
         "http://localhost:5175",
         "http://127.0.0.1:5175",
+        s.frontend_origin.rstrip("/"),
+        "https://redesigned-space-winner-r4r5gv6j46gwhwr7-5173.app.github.dev",
     ],
     allow_credentials=True,
     allow_methods=["*"],
