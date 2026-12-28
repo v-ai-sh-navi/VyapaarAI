@@ -201,6 +201,10 @@ def add_payment(bid: str,p: PaymentIn,uid: str=Depends(merchant_id)):
 
 @app.get("/payment-records")
 def payment_records(uid: str=Depends(merchant_id)): return rows("payment_records",uid,"created_at")
+
+@app.get("/khata")
+def khata_history(uid: str=Depends(merchant_id)):
+    return rows("khata_entries", uid, "created_at", 1000)
 @app.get("/insights")
 def insights(uid: str=Depends(merchant_id)):
     bills=rows("bills",uid,"created_at"); tx=[]
@@ -419,7 +423,7 @@ Classify into: answer, record_customer_payment, add_inventory, create_customer, 
 Never invent customer/product IDs, prices, stock, balances or amounts. Use only matching context records.
 For mutations return action with one allow-listed tool name and arguments. Allowed tools:
 record_customer_payment {customer_id,amount,method,description}; add_inventory {product_name,quantity,unit_price,unit};
-create_customer {name,phone}; inventory_update {product_id,stock_delta}; add_khata_credit {customer_id,amount,description}.
+create_customer {name,phone}; inventory_update {product_id,stock_delta}; add_khata_credit {customer_id,amount,description}; set_khata_balance {customer_id,new_balance,description}.
 If an instruction is ambiguous, set needs_clarification true and ask one clear question.
 For payment commands, do not claim the payment is verified; merchant-entered recording only.
 Return keys: intent,answer,needs_clarification,clarification,action.
@@ -431,7 +435,7 @@ For record_customer_payment, only select a customer when the context identifies 
         return {"type":"answer","answer":parsed.get("answer") or parsed.get("clarification") or "Could you clarify what you want me to do?","needs_confirmation":False,"results":compact[:6]}
     tool=action.get("tool")
     args=action.get("arguments") or {}
-    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit"}
+    allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit","set_khata_balance"}
     if tool not in allowed:
         return {"type":"answer","answer":"I can help search and explain your business records, but that requested change is not currently supported.","needs_confirmation":False}
     # Validate referenced IDs and arguments against current tenant-owned records.
@@ -450,6 +454,12 @@ For record_customer_payment, only select a customer when the context identifies 
         amount=float(args.get("amount") or 0)
         if len(customer)!=1 or amount<=0: raise HTTPException(422,"I could not safely identify the customer or credit amount.")
         preview["display"]={"customer":customer[0]["name"],"credit_amount":amount,"current_outstanding":customer[0].get("outstanding_balance",0),"description":args.get("description") or "Credit added by assistant"}
+    elif tool=="set_khata_balance":
+        customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
+        new_balance=float(args.get("new_balance") if args.get("new_balance") is not None else -1)
+        if len(customer)!=1 or new_balance<0: raise HTTPException(422,"I could not safely identify the customer or valid new balance.")
+        current=float(customer[0].get("outstanding_balance") or 0)
+        preview["display"]={"customer":customer[0]["name"],"current_outstanding":current,"new_outstanding":new_balance,"change":round(new_balance-current,2),"description":args.get("description") or "Khata balance adjusted by assistant"}
     elif tool=="add_inventory":
         if not str(args.get("product_name") or "").strip() or float(args.get("quantity") or 0)<=0: raise HTTPException(422,"Product name and positive quantity are required.")
         preview["display"]={"product":args["product_name"],"quantity":float(args["quantity"]),"unit_price":float(args.get("unit_price") or 0)}
@@ -483,6 +493,17 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
         insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"credit","amount":amount,"description":args.get("description") or "Credit added by assistant"},uid)
         update_owned("customers",cid,{"outstanding_balance":balance},uid)
         result={"customer":customer[0]["name"],"credit_added":amount,"outstanding_balance":balance}
+    elif tool=="set_khata_balance":
+        cid=str(args.get("customer_id")); customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        new_balance=round(float(args.get("new_balance") if args.get("new_balance") is not None else -1),2)
+        if len(customer)!=1 or new_balance<0: raise HTTPException(409,"Customer or balance changed; request a new preview.")
+        old_balance=round(float(customer[0].get("outstanding_balance") or 0),2); delta=round(new_balance-old_balance,2)
+        if delta:
+            direction="increase" if delta>0 else "decrease"
+            desc=(args.get("description") or "Khata balance adjusted by assistant")+f" (balance {old_balance} to {new_balance}; {direction})"
+            insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"adjustment","amount":abs(delta),"description":desc},uid)
+        update_owned("customers",cid,{"outstanding_balance":new_balance},uid)
+        result={"customer":customer[0]["name"],"previous_outstanding":old_balance,"outstanding_balance":new_balance,"adjustment":delta}
     elif tool=="inventory_update":
         pid=str(args.get("product_id")); product=db.table("products").select("*").eq("id",pid).eq("merchant_id",uid).execute().data or []
         if len(product)!=1: raise HTTPException(409,"Product no longer exists.")
