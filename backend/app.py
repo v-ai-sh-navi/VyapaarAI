@@ -430,7 +430,7 @@ Return keys: answer, needs_clarification, clarification, actions (array).
 Each action is {tool,arguments}. Allowed tools and arguments:
 record_customer_payment {customer_id,amount,method,description}
 add_inventory {product_name,quantity,unit_price,unit}
-create_customer {name,phone}
+create_customer {name,phone}. Phone is OPTIONAL: create the customer with phone=null or omit phone when the merchant has not provided one. NEVER ask for a phone number just to create a customer or open a Khata; ask only if the merchant explicitly wants to save a phone number.
 inventory_update {product_id,stock_delta}
 add_khata_credit {customer_id,amount,description}
 set_khata_balance {customer_id,new_balance,description}
