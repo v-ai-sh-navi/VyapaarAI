@@ -183,7 +183,7 @@ def resolve_bill(bid: str, d: DecisionIn, uid: str=Depends(merchant_id)):
     status="paid" if pending==0 else "partial"
     updated=update_owned("bills",bid,{"total_amount":total,"amount_received":received,"pending_amount":pending,"pending_reason":reason,"payment_status":status},uid)
     if d.decision=="udhaar" and pending>0 and bill.get("customer_id"):
-        c=db.table("customers").select("outstanding_balance").eq("id",bill["customer_id"]).eq("merchant_id",uid).execute().data
+        c=db.table("customers").select("*").eq("id",bill["customer_id"]).eq("merchant_id",uid).execute().data
         if c:
             db.table("customers").update({"outstanding_balance":float(c[0].get("outstanding_balance") or 0)+pending}).eq("id",bill["customer_id"]).eq("merchant_id",uid).execute()
             insert("khata_entries",{"customer_id":bill["customer_id"],"customer_name":c[0]["name"],"entry_type":"credit","amount":pending,"description":f"Udhaar confirmed for invoice {bill.get('invoice_number')}"},uid)
