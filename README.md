@@ -6,122 +6,144 @@
 
 ---
 
-## 1. Project Overview
+## 1. Overview
 
-VyapaarAI is an AI-powered business management platform designed to simplify and digitise the everyday operations of small merchants and local businesses.
+VyapaarAI is an AI-assisted business management platform designed to bring everyday merchant operations—billing, inventory, customer records, credit (Khata) tracking and payment records—into one application.
 
-The platform integrates voice-based business interaction, intelligent billing, customer credit management, payment tracking, and business insights into a unified application.
+The goal is to make these tasks easier for small merchants through a conversational interface, including voice input, while keeping important business data in structured records.
 
-By leveraging Large Language Models (LLMs) and speech recognition technologies, VyapaarAI enables merchants to perform routine business operations through natural language commands, reducing dependence on manual bookkeeping and fragmented management tools.
+## 2. The Problem
 
-## 2. Problem Statement
+Many small merchants manage sales, stock and customer credit through paper registers or separate tools. This can make it difficult to maintain consistent records, check outstanding dues, track inventory and understand day-to-day business activity.
 
-Small and local businesses frequently rely on manual registers and disconnected digital tools for managing inventory, generating bills, maintaining customer credit records, and tracking payments.
+VyapaarAI explores how a conversational assistant can make common business workflows easier to access without requiring merchants to navigate multiple screens or remember technical identifiers.
 
-These processes can be time-consuming, difficult to maintain, and prone to human error. Additionally, conventional business applications may present usability challenges for merchants with limited technical familiarity.
+## 3. Development Journey
 
-VyapaarAI addresses these challenges through an accessible, AI-driven interface that brings essential merchant operations together in one platform.
+### Built during the Paytm AI Hackathon
 
-## 3. Key Features
+The hackathon version focused on establishing the core merchant-management experience:
 
-### 3.1 Voice Business Manager
-- Enables merchants to interact with the platform using natural voice commands.
-- Converts speech into text using AI-powered speech recognition.
-- Uses LLM-based intent recognition and entity extraction to interpret merchant instructions.
-- Supports voice-driven billing and customer Khata operations.
-- Provides a structured workflow for reviewing and confirming requested actions.
+- **Merchant dashboard:** A consolidated view of key business information.
+- **Billing:** Create and manage customer bills using product and pricing information.
+- **Inventory management:** Maintain product and stock information and reflect stock changes after billing.
+- **Customer management:** Maintain customer profiles and their business records.
+- **Khata:** Track customer credit and outstanding amounts.
+- **AI-assisted interaction:** Explore natural-language interaction for merchant tasks.
+- **Voice input:** Integrate speech-to-text to make interaction more accessible.
 
-### 3.2 Smart Billing and Inventory Management
-- Facilitates digital invoice generation.
-- Retrieves product details and prices from stored inventory.
-- Supports custom items for products not available in the inventory.
-- Maintains customer-wise billing records.
-- Updates inventory quantities following bill confirmation.
+This was the initial prototype and the foundation for the work that followed.
 
-### 3.3 Customer Khata Management
+### Improvements made after the hackathon
+
+After the hackathon, the application was extended and its workflows were consolidated. These changes were developed in a separate feature branch, reviewed, and merged into the main codebase through a GitHub pull request.
+
+**Unified AI assistant**
+- Added a unified `POST /agent` endpoint for text-based assistant requests and voice transcripts.
+- Expanded supported actions to include customer creation, inventory additions and adjustments, customer credit updates, and recording customer repayments.
+- Added an approval workflow: proposed changes are shown to the merchant for review and confirmation before execution.
+- Added support for requests containing multiple business actions, with a preview of the proposed actions.
+
+**Natural-language sales workflow**
+- Added support for describing a sale in everyday language rather than entering internal product or customer IDs.
+- The backend uses the merchant's inventory and customer records to resolve product and customer names, check available stock, and prepare a sale preview.
+- The merchant can review the products, quantities, bill total and payment split before confirming the sale.
+- Confirmed sales use the existing billing flow to create the bill and update related records.
+
+**Business-record search**
+- Added a tenant-scoped `POST /search` endpoint covering products, customers, invoices, invoice items, payments and Khata records.
+- Added query expansion using Groq and lightweight BM25-style lexical ranking to help match everyday wording, synonyms and merchant terminology.
+- Search results use stored business records for factual values such as prices, stock and balances; the language model is not used to invent these values.
+- Included a lexical fallback so basic search can still operate when AI query expansion is unavailable.
+
+**Backend and data workflow improvements**
+- Added backend handling and validation for the new assistant actions.
+- Extended the database setup with a V2 assistant migration.
+- Fixed the Khata repayment flow so repayments are recorded in the Khata ledger and the customer's outstanding balance is updated, rather than attempting to create an invoice payment record without a bill.
+- Improved the frontend to display readable action and sale previews instead of exposing internal identifiers.
+
+## 4. Key Features
+
+### Voice and text business assistant
+- Accepts typed instructions and voice transcripts.
+- Uses Groq-powered language understanding to identify the requested operation and extract relevant details.
+- Presents proposed changes for merchant review before confirmation.
+
+### Billing and inventory
+- Creates digital bills using stored product details and prices.
+- Supports inventory-linked products and custom bill items.
+- Updates stock through the billing workflow after confirmation.
+- Supports natural-language descriptions of sales.
+
+### Customer and Khata management
 - Maintains customer profiles and outstanding balances.
-- Records credit transactions and payments.
+- Records customer credit and repayments in the Khata workflow.
 - Provides customer-wise transaction history.
-- Digitises traditional ledger-based bookkeeping.
 
-### 3.4 Payment Intelligence
-- Maintains payment records associated with invoices.
-- Tracks paid, unpaid, and partially paid bills.
-- Provides visibility into outstanding customer balances.
-- Supports organised payment record management.
+### Business-record search
+- Searches across key merchant records, including products, customers, invoices, payments and Khata.
+- Uses query expansion and lexical ranking to improve matching of natural-language queries.
 
-### 3.5 Business Insights
-- Provides a consolidated view of business activity.
-- Displays relevant sales, payment, customer, and inventory information.
-- Helps merchants monitor outstanding dues and stock levels.
-- Supports informed day-to-day business decisions.
+### Business dashboard
+- Brings sales, payment, customer and inventory information into a consolidated merchant view.
 
-## 4. Technology Stack
+## 5. Technology Stack
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React.js, Vite, JavaScript, CSS |
+| Frontend | React, Vite, JavaScript, CSS |
 | Backend | Python, FastAPI |
-| AI / LLM | Groq API, Llama 3.3 70B |
-| Speech Recognition | Sarvam AI |
+| Language model | Groq API, Llama 3.3 70B |
+| Speech-to-text | Sarvam AI |
 | Database | Supabase PostgreSQL |
 | Authentication | Supabase Auth |
-| API Communication | REST APIs |
-| Frontend Deployment | Vercel |
-| Backend Deployment | Render |
-| Version Control | Git, GitHub |
+| API communication | REST APIs |
+| Frontend hosting | Vercel |
+| Backend hosting | Render |
+| Version control | Git, GitHub |
 
-## 5. System Architecture
+## 6. Architecture
 
-VyapaarAI follows a client-server architecture with an AI processing layer.
+1. **User input:** The merchant enters a typed instruction or provides voice input through the frontend.
+2. **Speech recognition:** Voice input is sent to Sarvam AI for transcription.
+3. **Language understanding:** The backend uses Groq to interpret the request and identify the intended action or search query.
+4. **Record resolution and validation:** The backend checks the merchant's stored records and validates the requested operation.
+5. **Review and confirmation:** For supported changes, the proposed action is returned to the frontend for merchant approval.
+6. **Execution and persistence:** After confirmation, FastAPI executes the relevant business logic and stores changes in Supabase PostgreSQL.
+7. **Response:** The result is returned to the frontend for display.
 
-1. **User Interaction:** Merchants interact with the React-based frontend through voice or manual inputs.
-2. **Speech Processing:** Sarvam AI converts voice input into text.
-3. **Intent Understanding:** Groq LLM processes the input to identify the intended operation and extract relevant entities.
-4. **Backend Execution:** FastAPI validates requests and executes the corresponding business logic.
-5. **Data Management:** Supabase PostgreSQL stores merchant, customer, inventory, billing, and payment information.
-6. **Result Presentation:** Processed information is returned to the frontend for review and display.
+## 7. Known Limitations
 
-## 6. VyapaarAI V2 unified assistant\n\nThe V2 branch adds one text/voice assistant endpoint (`POST /agent`) for cross-module questions and guarded merchant changes, a tenant-scoped `/search` endpoint spanning products, customers, invoices, invoice items, payments and Khata, and an approval flow (`POST /agent/confirm`). Search uses Groq-powered semantic query expansion (synonyms, paraphrases and merchant vocabulary) followed by lightweight BM25-style ranking over tenant-scoped business records. It does not download or load a local embedding model, avoiding the RAM, CPU and cold-start overhead that could threaten a small Render instance. If Groq query expansion is unavailable, built-in business synonyms and lexical ranking still work. Exact balances, prices and stock are always returned from database records, never generated by the search layer. Mutations are previews until the merchant confirms.\n\nRun the migration in `database/v2_assistant_migration.sql` after `database/schema.sql`. The assistant supports customer payment recording, inventory additions/adjustments and customer creation. Payment records are merchant-entered, not Paytm-verified.\n\n## 7. Deployment
+VyapaarAI is a prototype, and the following limitations should be considered when evaluating or using it:
 
-| Component | Platform |
-|---|---|
-| Frontend Hosting | Vercel |
-| Backend Hosting | Render |
-| Database Hosting | Supabase Cloud |
-| Source Code Management | GitHub |
+- **Speech recognition reliability:** Voice input depends on the external Sarvam AI service. Transcription has encountered service-side errors and audio-format compatibility issues during development; voice interaction should not be assumed to work reliably in every environment.
+- **No verified payment processing:** Payment entries are recorded from merchant-provided information. The application does not independently verify that a UPI, card or other payment was actually received, and it is not a payment gateway integration.
+- **Confirmation is not a full transaction:** The review-and-confirm flow reduces accidental execution, but a request containing multiple actions is currently confirmed sequentially. If a later action fails, earlier confirmed actions may already have been applied; the batch is not an atomic all-or-nothing transaction.
+- **Natural-language ambiguity:** Product and customer matching depends on the names and information in the merchant's records. Similar names, missing details, unclear quantities or ambiguous payment instructions can require clarification and may still need merchant review.
+- **External AI dependency:** Language understanding and query expansion depend on Groq availability. Search has a lexical fallback, but AI-assisted interpretation may be degraded when the service is unavailable.
+- **Internet dependency:** The current application relies on hosted services and does not provide a complete offline-first workflow.
+- **Production readiness:** The project has been developed as a hackathon prototype and extended afterwards. It has not been established here as a production-audited financial or accounting system. Real merchant data and financial records should be used only after appropriate end-to-end testing, security review, backups and operational checks.
 
-**Live Application:** https://vyapaar-ai-orcin.vercel.app/
+## 8. Setup Notes
 
-## 8. Future Scope
+The database setup includes the base schema and a V2 assistant migration. Apply them in this order:
 
-### 7.1 Multilingual Voice Interaction
-Extend voice-based functionality to support multiple Indian languages and regional dialects, including Hindi, Marathi, Gujarati, Tamil, and Bengali.
+1. `database/schema.sql`
+2. `database/v2_assistant_migration.sql`
 
-### 7.2 Payment Gateway Integration
-Integrate authorised Paytm payment APIs and merchant payment services to enable payment verification, transaction reconciliation, and automated payment status updates.
+Configure the required frontend and backend environment variables before running the application. Keep Supabase service-role credentials and external API keys on the backend; do not expose them in the frontend.
 
-### 7.3 Predictive Business Analytics
-Introduce machine learning-based sales forecasting, inventory demand prediction, seasonal trend analysis, and intelligent restocking recommendations.
+The backend exposes a health endpoint at `/health`.
 
-### 7.4 WhatsApp Business Integration
-Enable invoice sharing, automated payment reminders, customer notifications, and merchant interactions through WhatsApp Business APIs.
+## 9. Future Scope
 
-### 7.5 Advanced Customer Intelligence
-Develop customer purchase pattern analysis, credit behaviour insights, repeat-customer identification, and personalised business recommendations.
-
-### 7.6 Multi-Store and Employee Management
-Extend the platform to support multiple business locations, employee accounts, role-based access control, and centralised business monitoring.
-
-### 7.7 Offline-First Functionality
-Enable essential business operations during network interruptions, with secure data synchronisation when internet connectivity is restored.
-
-### 7.8 Digital Invoicing and Compliance
-Explore GST-compliant invoicing, expense categorisation, and integration with relevant digital business ecosystems.
-
-## 9. Project Vision
-
-VyapaarAI aims to make intelligent business management accessible to local merchants by combining conversational AI with practical business tools. The long-term objective is to evolve into a comprehensive digital business assistant that simplifies operations, improves financial visibility, and supports the growth of small businesses.
+- Improve multilingual speech recognition and resilience to varied audio formats.
+- Integrate authorised payment APIs and reconciliation, where available.
+- Make multi-action execution transactional, with rollback or clear recovery for partial failures.
+- Add stronger automated tests and end-to-end validation across billing, inventory and Khata workflows.
+- Explore offline support and reliable synchronisation.
+- Extend analytics, forecasting and inventory recommendations.
+- Explore GST-compliant invoicing and additional merchant integrations.
 
 ## 10. Team
 
