@@ -1,5 +1,6 @@
 import React,{useEffect,useMemo,useRef,useState}from'react';
 import AuthRecovery from './AuthRecovery.jsx';
+import BusinessAssistant from './BusinessAssistant.jsx';
 import{createClient}from'@supabase/supabase-js';
 import{Activity,BarChart3,Boxes,FileText,LayoutDashboard,LogOut,Mic,MicOff,Plus,RefreshCw,ShoppingBag,Users,Wallet,CheckCircle2,AlertTriangle,Trash2,Volume2}from'lucide-react';
 import{Area,AreaChart,CartesianGrid,ResponsiveContainer,Tooltip,XAxis,BarChart,Bar,PieChart,Pie,Cell}from'recharts';
@@ -50,6 +51,7 @@ export default function App(){
  <footer>Paytm VyapaarAI · Hackathon prototype · Merchant-entered/demo data unless authorised integration is connected.</footer>
  </main>
  {pendingDecision&&<div className="modal-backdrop"><div className="modal"><div className="modal-icon"><AlertTriangle/></div><h2>Payment shortfall detected</h2><p>Bill total is <b>{money(pendingDecision.total_amount)}</b>, but only <b>{money(pendingDecision.amount_received)}</b> was received. The remaining <b className="low-stock">{money(pendingDecision.pending_amount)}</b> needs your decision.</p><div className="decision-card"><h3>Is the remaining amount Udhaar?</h3><p className="muted">Choose Udhaar if the customer owes the balance. Choose correction if the bill or received amount was entered incorrectly.</p><button className="primary" onClick={()=>resolve('udhaar')}>Yes, record as Udhaar</button><div className="correction"><label>Correct bill total<input type="number" value={resolveTotal} onChange={e=>setResolveTotal(e.target.value)}/></label><label>Correct amount received<input type="number" value={resolveReceived} onChange={e=>setResolveReceived(e.target.value)}/></label><button className="secondary" onClick={()=>resolve('error')}>This is an entry error — correct amounts</button></div></div><button className="link" onClick={()=>setPendingDecision(null)}>Decide later</button></div></div>}
+ <BusinessAssistant request={request} onChanged={load}/>
  </div>;
 }
 function Metric({label,value,icon:Icon}){return <div className="metric"><div className="metric-icon">{Icon?<Icon size={18}/>:<BarChart3 size={18}/>}</div><span>{label}</span><strong>{value??'—'}</strong></div>}
