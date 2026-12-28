@@ -163,8 +163,10 @@ def create_bill(b: BillIn, uid: str=Depends(merchant_id)):
             p=byid[item["product_id"]]
             db.table("products").update({"stock_qty":float(p["stock_qty"])-item["quantity"]}).eq("id",p["id"]).eq("merchant_id",uid).execute()
     if pending and customer_id and b.pending_reason=="udhaar":
-        c=db.table("customers").select("outstanding_balance").eq("id",customer_id).eq("merchant_id",uid).execute().data
-        if c: db.table("customers").update({"outstanding_balance":float(c[0].get("outstanding_balance") or 0)+pending}).eq("id",customer_id).eq("merchant_id",uid).execute()
+        c=db.table("customers").select("*").eq("id",customer_id).eq("merchant_id",uid).execute().data
+        if c:
+            db.table("customers").update({"outstanding_balance":float(c[0].get("outstanding_balance") or 0)+pending}).eq("id",customer_id).eq("merchant_id",uid).execute()
+            insert("khata_entries",{"customer_id":customer_id,"customer_name":c[0]["name"],"entry_type":"credit","amount":pending,"description":f"Udhaar from invoice {bill.get('invoice_number')}"},uid)
     return {"bill":bill,"items":normalized,"payment_discrepancy":pending>0,"requires_merchant_decision":pending>0 and b.pending_reason=="unresolved"}
 
 @app.post("/bills/{bid}/resolve")
@@ -182,7 +184,9 @@ def resolve_bill(bid: str, d: DecisionIn, uid: str=Depends(merchant_id)):
     updated=update_owned("bills",bid,{"total_amount":total,"amount_received":received,"pending_amount":pending,"pending_reason":reason,"payment_status":status},uid)
     if d.decision=="udhaar" and pending>0 and bill.get("customer_id"):
         c=db.table("customers").select("outstanding_balance").eq("id",bill["customer_id"]).eq("merchant_id",uid).execute().data
-        if c: db.table("customers").update({"outstanding_balance":float(c[0].get("outstanding_balance") or 0)+pending}).eq("id",bill["customer_id"]).eq("merchant_id",uid).execute()
+        if c:
+            db.table("customers").update({"outstanding_balance":float(c[0].get("outstanding_balance") or 0)+pending}).eq("id",bill["customer_id"]).eq("merchant_id",uid).execute()
+            insert("khata_entries",{"customer_id":bill["customer_id"],"customer_name":c[0]["name"],"entry_type":"credit","amount":pending,"description":f"Udhaar confirmed for invoice {bill.get('invoice_number')}"},uid)
     return updated
 
 @app.post("/bills/{bid}/payments")
@@ -196,7 +200,9 @@ def add_payment(bid: str,p: PaymentIn,uid: str=Depends(merchant_id)):
     updated=update_owned("bills",bid,{"amount_received":new_received,"pending_amount":new_pending,"payment_status":"paid" if new_pending==0 else "partial","pending_reason":"none" if new_pending==0 else bill.get("pending_reason")},uid)
     if bill.get("customer_id"):
         c=db.table("customers").select("outstanding_balance").eq("id",bill["customer_id"]).eq("merchant_id",uid).execute().data
-        if c: db.table("customers").update({"outstanding_balance":max(0,float(c[0].get("outstanding_balance") or 0)-p.amount)}).eq("id",bill["customer_id"]).eq("merchant_id",uid).execute()
+        if c:
+            db.table("customers").update({"outstanding_balance":max(0,float(c[0].get("outstanding_balance") or 0)-p.amount)}).eq("id",bill["customer_id"]).eq("merchant_id",uid).execute()
+            insert("khata_entries",{"customer_id":bill["customer_id"],"customer_name":c[0]["name"],"entry_type":"payment","amount":p.amount,"description":f"Repayment against invoice {bill.get('invoice_number')} via {p.method}"},uid)
     return updated
 
 @app.get("/payment-records")
@@ -424,7 +430,7 @@ Never invent customer/product IDs, prices, stock, balances or amounts. Use only 
 For mutations return action with one allow-listed tool name and arguments. Allowed tools:
 record_customer_payment {customer_id,amount,method,description}; add_inventory {product_name,quantity,unit_price,unit};
 create_customer {name,phone}; inventory_update {product_id,stock_delta}; add_khata_credit {customer_id,amount,description}; set_khata_balance {customer_id,new_balance,description}.
-If an instruction is ambiguous, set needs_clarification true and ask one clear question.
+For add_khata_credit, use when the merchant says a customer took goods on credit, owes an amount, or add Udhaar; identify exactly one customer and a positive amount. For record_customer_payment, use when a customer paid/repaid an amount; this reduces outstanding balance. For set_khata_balance, use only when the merchant explicitly asks to correct, edit, set or replace the total outstanding balance; new_balance is the final total, not a delta. Never guess customer IDs or amounts. If an instruction is ambiguous, set needs_clarification true and ask one clear question.
 For payment commands, do not claim the payment is verified; merchant-entered recording only.
 Return keys: intent,answer,needs_clarification,clarification,action.
 For record_customer_payment, only select a customer when the context identifies exactly one. For add_inventory, only create a pending preview; do not execute.
