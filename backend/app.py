@@ -486,7 +486,9 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
         cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
         customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
         if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
-        new_balance=max(0,round(float(customer[0].get("outstanding_balance") or 0)-amount,2))
+        current_balance=round(float(customer[0].get("outstanding_balance") or 0),2)
+        if amount>current_balance: raise HTTPException(422,f"Repayment ₹{amount:.2f} exceeds {customer[0]['name']}'s outstanding balance of ₹{current_balance:.2f}.")
+        new_balance=round(current_balance-amount,2)
         insert("payment_records",{"bill_id":None,"amount":amount,"method":args.get("method") if args.get("method") in ["cash","upi","card"] else "cash","reference":args.get("description"),"source":"merchant_entered","match_status":"matched"},uid)
         insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"payment","amount":amount,"description":args.get("description") or "Payment recorded by assistant"},uid)
         update_owned("customers",cid,{"outstanding_balance":new_balance},uid)
