@@ -91,7 +91,7 @@ After the hackathon, the application was extended and its workflows were consoli
 
 | Layer | Technologies |
 |---|---|
-| Frontend | React, Vite, JavaScript, CSS |
+| Frontend | React, Vite, JavaScript, CSS, Nginx |
 | Backend | Python, FastAPI |
 | Language model | Groq API, Llama 3.3 70B |
 | Speech-to-text | Sarvam AI |
@@ -100,7 +100,7 @@ After the hackathon, the application was extended and its workflows were consoli
 | API communication | REST APIs |
 | Frontend hosting | Vercel |
 | Backend hosting | Render |
-| Version control | Git, GitHub |
+| Containerization | Docker, Docker Compose |\n| Version control | Git, GitHub |
 
 ## 6. Architecture
 
@@ -135,7 +135,32 @@ Configure the required frontend and backend environment variables before running
 
 The backend exposes a health endpoint at `/health`.
 
-## 9. Future Scope
+## 9. Docker
+
+The repository includes Dockerfiles for the FastAPI backend and React frontend, along with a Docker Compose configuration to run both services together. The frontend is built as a static Vite production bundle and served by Nginx.
+
+### Run locally with Docker Compose
+
+1. Create `backend/.env` using `backend/.env.example` and fill in the required Supabase and AI service credentials.
+2. Export the frontend build-time variables in your shell (or place them in a root `.env` file):
+
+```env
+VITE_API_URL=http://localhost:8000
+VITE_SUPABASE_URL=your_supabase_project_url
+VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
+```
+
+3. From the repository root, build and start both services:
+
+```bash
+docker compose up --build
+```
+
+4. Open the frontend at `http://localhost:5173`. The backend health endpoint is available at `http://localhost:8000/health`.
+
+Stop the services with `docker compose down`.
+
+## 10. Future Scope
 
 - Improve multilingual speech recognition and resilience to varied audio formats.
 - Integrate authorised payment APIs and reconciliation, where available.
@@ -145,7 +170,7 @@ The backend exposes a health endpoint at `/health`.
 - Extend analytics, forecasting and inventory recommendations.
 - Explore GST-compliant invoicing and additional merchant integrations.
 
-## 10. Team
+## 11. Team
 
 **Team Name:** Digital Dukaan
 
