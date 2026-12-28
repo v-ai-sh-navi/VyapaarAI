@@ -452,12 +452,28 @@ Return no more than 10 actions. Do not merge distinct requests unless they are c
     if len(actions)>10: raise HTTPException(422,"Please split this into batches of 10 or fewer changes.")
     allowed={"record_customer_payment","add_inventory","create_customer","inventory_update","add_khata_credit","set_khata_balance"}
     prepared=[]
+    pending_customer_names=[]
     for action in actions:
         tool=action.get("tool"); args=action.get("arguments") or {}
         if tool not in allowed: raise HTTPException(422,"One requested operation is not supported. No changes were made.")
         display={}
         if tool in {"record_customer_payment","add_khata_credit","set_khata_balance"}:
-            customer=db.table("customers").select("*").eq("id",str(args.get("customer_id",""))).eq("merchant_id",uid).execute().data or []
+            raw_customer_id=str(args.get("customer_id") or "").strip()
+            try:
+                _uuid.UUID(raw_customer_id)
+                valid_customer_id=True
+            except (ValueError, TypeError, AttributeError):
+                valid_customer_id=False
+            if valid_customer_id:
+                customer=db.table("customers").select("*").eq("id",raw_customer_id).eq("merchant_id",uid).execute().data or []
+            else:
+                # A compound request may refer to a customer created by an earlier
+                # action. Resolve the model's placeholder/name to that planned action.
+                customer_ref=str(args.get("customer_name") or (pending_customer_names[-1] if len(pending_customer_names)==1 else "")).strip()
+                if not customer_ref or _norm(customer_ref) not in {_norm(n) for n in pending_customer_names}:
+                    raise HTTPException(422,"I couldn't identify the customer for every request. Please include the customer's full name. No changes were made.")
+                args["_customer_name_ref"]=customer_ref
+                customer=[{"name":customer_ref,"outstanding_balance":0}]
             if len(customer)!=1: raise HTTPException(422,"I couldn't uniquely identify a customer for every request. Please include the customer's full name. No changes were made.")
             if tool=="record_customer_payment":
                 amount=float(args.get("amount") or 0)
@@ -486,6 +502,7 @@ Return no more than 10 actions. Do not merge distinct requests unless they are c
             display={"product":args["product_name"],"quantity":qty,"unit_price":float(args.get("unit_price") or 0)}
         elif tool=="create_customer":
             if not str(args.get("name") or "").strip(): raise HTTPException(422,"A customer creation is missing a name. No changes were made.")
+            pending_customer_names.append(str(args["name"]).strip())
             display={"customer":args["name"],"phone":args.get("phone")}
         action_id=str(_uuid.uuid4())
         insert("assistant_actions",{"action_id":action_id,"status":"pending","tool_name":tool,"arguments":args,"request_text":text,"preview":display},uid)
@@ -500,8 +517,10 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
     # Revalidate at execution time and use tenant-scoped writes.
     if tool=="record_customer_payment":
         cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
-        customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        customer_ref=args.get("_customer_name_ref")
+        customer=(db.table("customers").select("*").eq("name",customer_ref).eq("merchant_id",uid).execute().data or []) if customer_ref else (db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or [])
         if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
+        if customer_ref: cid=str(customer[0]["id"])
         current_balance=round(float(customer[0].get("outstanding_balance") or 0),2)
         if amount>current_balance: raise HTTPException(422,f"Repayment ₹{amount:.2f} exceeds {customer[0]['name']}'s outstanding balance of ₹{current_balance:.2f}.")
         new_balance=round(current_balance-amount,2)
@@ -515,14 +534,18 @@ def confirm_agent_action(payload: AgentConfirm, uid: str=Depends(merchant_id)):
         result={"customer":customer[0]["name"],"payment_recorded":amount,"remaining_outstanding":new_balance,"note":"Merchant-entered record; not independently payment-verified."}
     elif tool=="add_khata_credit":
         cid=str(args.get("customer_id")); amount=round(float(args.get("amount") or 0),2)
-        customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        customer_ref=args.get("_customer_name_ref")
+        customer=(db.table("customers").select("*").eq("name",customer_ref).eq("merchant_id",uid).execute().data or []) if customer_ref else (db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or [])
         if len(customer)!=1 or amount<=0: raise HTTPException(409,"Customer or amount changed; request a new preview.")
+        if customer_ref: cid=str(customer[0]["id"])
         balance=round(float(customer[0].get("outstanding_balance") or 0)+amount,2)
         insert("khata_entries",{"customer_id":cid,"customer_name":customer[0]["name"],"entry_type":"credit","amount":amount,"description":args.get("description") or "Credit added by assistant"},uid)
         update_owned("customers",cid,{"outstanding_balance":balance},uid)
         result={"customer":customer[0]["name"],"credit_added":amount,"outstanding_balance":balance}
     elif tool=="set_khata_balance":
-        cid=str(args.get("customer_id")); customer=db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or []
+        cid=str(args.get("customer_id")); customer_ref=args.get("_customer_name_ref")
+        customer=(db.table("customers").select("*").eq("name",customer_ref).eq("merchant_id",uid).execute().data or []) if customer_ref else (db.table("customers").select("*").eq("id",cid).eq("merchant_id",uid).execute().data or [])
+        if customer_ref and len(customer)==1: cid=str(customer[0]["id"])
         new_balance=round(float(args.get("new_balance") if args.get("new_balance") is not None else -1),2)
         if len(customer)!=1 or new_balance<0: raise HTTPException(409,"Customer or balance changed; request a new preview.")
         old_balance=round(float(customer[0].get("outstanding_balance") or 0),2); delta=round(new_balance-old_balance,2)
