@@ -3,3 +3,62 @@
 
 /* Unified assistant drawer */
 .assistant-launcher{position:fixed;right:24px;bottom:22px;z-index:30;border:0;border-radius:999px;background:#075fc7;color:#fff;padding:13px 18px;box-shadow:0 8px 28px #075fc744;font-weight:800;display:flex;align-items:center;gap:9px}.assistant-panel{position:fixed;z-index:31;right:20px;bottom:82px;width:min(430px,calc(100vw - 28px));max-height:min(76vh,720px);display:flex;flex-direction:column;background:#fff;border:1px solid #dce6f2;border-radius:17px;box-shadow:0 18px 65px #102c4c2c;overflow:hidden}.assistant-head{padding:15px 17px;background:#075fc7;color:white;display:flex;align-items:center;justify-content:space-between}.assistant-head h3{margin:0;font:800 15px Manrope}.assistant-head p{margin:4px 0 0;font-size:10px;color:#d7eaff}.assistant-close{border:0;background:#ffffff20;color:white;border-radius:8px;padding:6px}.assistant-messages{padding:14px;overflow:auto;display:grid;gap:10px;min-height:160px}.assistant-msg{padding:10px 12px;border-radius:11px;background:#f2f6fb;color:#354a62;font-size:12px;line-height:1.5;white-space:pre-wrap}.assistant-msg.user{background:#e7f2ff;color:#0756a9;margin-left:35px}.assistant-msg.assistant{margin-right:22px}.assistant-preview{border:1px solid #dce8f6;background:#f8fbff;border-radius:11px;padding:12px;font-size:12px}.assistant-preview button{margin:10px 6px 0 0}.assistant-input{border-top:1px solid #edf1f5;padding:11px;display:flex;gap:7px}.assistant-input input{flex:1;min-width:0}.assistant-input button{border:0;border-radius:9px;background:#0868d5;color:white;padding:0 12px}.assistant-hint{font-size:10px;color:#8b98a8;padding:0 13px 10px}.assistant-search{display:flex;gap:7px;padding:0 12px 10px}.assistant-search input{font-size:11px}.assistant-search button{border:1px solid #dce8f6;background:#f5f9ff;color:#1264bb;border-radius:8px;padding:7px 9px;font-size:11px}@media(max-width:760px){.assistant-launcher{right:14px;bottom:14px}.assistant-panel{right:10px;bottom:72px}}
+
+
+/* Warm, merchant-friendly visual refresh */
+:root{color:#292b31;background:#fbf8f1}
+body{background:#fbf8f1}
+.sidebar{background:#fffdf8;border-color:#eee5d5}
+.logo-mark{background:linear-gradient(145deg,#e98a35,#b9572b);box-shadow:0 8px 20px #b9572b26}
+.sidebar nav button.active{background:#fff0dc;color:#a84f25}
+.sidebar nav button:hover,.side-bottom button:hover{background:#fff7eb}
+.eyebrow{color:#b76532}
+.hero{background:linear-gradient(115deg,#9c4b2b,#d9823d)}
+.hero h1 em{color:#ffe0a6}
+.eyebrow.light{color:#ffe0b7}
+.metric-icon{background:#fff1df;color:#b76532}
+.pill.blue{background:#fff0dc;color:#a84f25}
+.primary{background:#bd6035;color:#fff}
+.primary:hover{background:#984522}
+.secondary{background:#fff3e5;color:#9e512b;border-color:#f2ddc4}
+.link{color:#a6532b}
+input:focus,textarea:focus,select:focus{border-color:#d8894c;box-shadow:0 0 0 3px #d8894c1c}
+.mic-area{background:#fffaf2;border-color:#e9cda9}
+.mic-button{background:#c96b3c;box-shadow:0 8px 24px #c96b3c35}
+.examples button{background:#fffaf3;border-color:#efdfca;color:#805b43}
+.recommendation{background:#fff8ed}
+.recommendation span{color:#bd6035}
+.ai-intent{background:#fff8ed}
+.assistant-launcher{right:22px;bottom:18px;background:#2f3437;color:#fff7e8;padding:8px 15px 8px 8px;gap:10px;box-shadow:0 10px 30px #28221c35;border:1px solid #ffffff30}
+.assistant-launcher:hover{background:#454b4e;transform:translateY(-2px)}
+.launcher-copy{display:grid;gap:2px;text-align:left}
+.launcher-copy b{font-size:12px}
+.launcher-copy small{font-size:9px;color:#f5c98d;font-weight:500}
+.soundbox-mascot{display:inline-grid;place-items:center;width:48px;height:52px;flex:none;filter:drop-shadow(0 3px 2px #1f1a1528)}
+.soundbox-mascot svg{width:100%;height:100%;overflow:visible}
+.soundbox-mascot.small{width:37px;height:41px}
+.assistant-head{background:linear-gradient(110deg,#a84f2b,#d9823d)}
+.assistant-brand{display:flex;align-items:center;gap:9px}
+.assistant-brand h3{margin:0}
+.assistant-brand p{margin:3px 0 0}
+.assistant-input button{background:#bd6035}
+.assistant-search button{background:#fff3e5;color:#9e512b;border-color:#f2ddc4}
+@media(max-width:760px){
+ .assistant-launcher{right:12px;bottom:12px;padding:7px 12px 7px 7px}
+ .soundbox-mascot{width:42px;height:46px}
+ .assistant-panel{right:8px;bottom:68px;width:calc(100vw - 16px);max-height:calc(100dvh - 88px)}
+ .main{padding-bottom:88px}
+ .hero{gap:8px}
+ .hero-art{min-width:80px}
+ .topbar{gap:10px}
+ .topbar h2{font-size:19px}
+ .bill-line{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+ .bill-line label{min-width:0}
+}
+@media(max-width:390px){
+ .sidebar nav button{padding:8px;font-size:10px}
+ .metric strong{font-size:15px}
+ .hero{padding:18px}
+ .hero h1{font-size:24px}
+ .hero-art{width:70px}
+}
