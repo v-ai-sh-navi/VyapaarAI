@@ -114,15 +114,14 @@ After the hackathon, the application was extended and its workflows were consoli
 
 ## 7. Known Limitations
 
-VyapaarAI is a prototype, and the following limitations should be considered when evaluating or using it:
-
-- **Speech recognition reliability:** Voice input depends on the external Sarvam AI service. Transcription has encountered service-side errors and audio-format compatibility issues during development; voice interaction should not be assumed to work reliably in every environment.
-- **No verified payment processing:** Payment entries are recorded from merchant-provided information. The application does not independently verify that a UPI, card or other payment was actually received, and it is not a payment gateway integration.
-- **Confirmation is not a full transaction:** The review-and-confirm flow reduces accidental execution, but a request containing multiple actions is currently confirmed sequentially. If a later action fails, earlier confirmed actions may already have been applied; the batch is not an atomic all-or-nothing transaction.
-- **Natural-language ambiguity:** Product and customer matching depends on the names and information in the merchant's records. Similar names, missing details, unclear quantities or ambiguous payment instructions can require clarification and may still need merchant review.
-- **External AI dependency:** Language understanding and query expansion depend on Groq availability. Search has a lexical fallback, but AI-assisted interpretation may be degraded when the service is unavailable.
-- **Internet dependency:** The current application relies on hosted services and does not provide a complete offline-first workflow.
-- **Production readiness:** The project has been developed as a hackathon prototype and extended afterwards. It has not been established here as a production-audited financial or accounting system. Real merchant data and financial records should be used only after appropriate end-to-end testing, security review, backups and operational checks.
+- **LLM dependency:** Relies on Groq and a general-purpose LLM; there is no domain-specific fine-tuning yet.
+- **Accuracy:** Ambiguous merchant queries and similar customer/product names can lead to incorrect entity matching.
+- **Latency:** Sequential LLM calls, database queries and external APIs can increase response time. Performance has not yet been formally benchmarked.
+- **Voice recognition:** Sarvam AI transcription may face language, accent and audio-format limitations.
+- **Payment verification:** Payments are merchant-entered and are not independently verified through payment gateways.
+- **Multi-action execution:** Actions are confirmed sequentially rather than atomically, so partial execution is possible if an action fails.
+- **External dependencies:** Core AI and voice features require internet connectivity and third-party services.
+- **Production readiness:** Security, scalability and reliability require further testing before production deployment.
 
 ## 8. Setup Notes
 
@@ -162,13 +161,13 @@ Stop the services with `docker compose down`.
 
 ## 10. Future Scope
 
-- Improve multilingual speech recognition and resilience to varied audio formats.
-- Integrate authorised payment APIs and reconciliation, where available.
-- Make multi-action execution transactional, with rollback or clear recovery for partial failures.
-- Add stronger automated tests and end-to-end validation across billing, inventory and Khata workflows.
-- Explore offline support and reliable synchronisation.
-- Extend analytics, forecasting and inventory recommendations.
-- Explore GST-compliant invoicing and additional merchant integrations.
+- **Domain-specific AI:** Fine-tune suitable open-source LLMs using merchant queries, intent-action examples, regional expressions and domain-specific terminology. Compare models for accuracy, reliability and inference cost.
+- **Multilingual support:** Improve understanding of Hindi, English, Hinglish and regional merchant languages.
+- **Latency optimization:** Reduce unnecessary LLM calls, introduce model routing, optimize database queries and indexing, use asynchronous/parallel processing, and streamline prompts and context.
+- **Performance evaluation:** Benchmark task accuracy, response time (P50/P95), token usage, cost and concurrent-user performance.
+- **Voice improvements:** Improve audio-format handling and explore streaming speech recognition and text-to-speech.
+- **Reliability and scalability:** Introduce atomic multi-action transactions, automated testing, monitoring, retries, fault tolerance and offline synchronization.
+- **Business capabilities:** Extend the platform with sales analytics, demand forecasting, inventory recommendations, GST invoicing and payment-gateway integrations.
 
 ## 11. Team
 
