@@ -134,30 +134,11 @@ Configure the required frontend and backend environment variables before running
 
 The backend exposes a health endpoint at `/health`.
 
-## 9. Docker
+## 9. Docker (Work in Progress)
 
-The repository includes Dockerfiles for the FastAPI backend and React frontend, along with a Docker Compose configuration to run both services together. The frontend is built as a static Vite production bundle and served by Nginx.
+Dockerfiles and a Docker Compose configuration are included in the repository. Containerisation and end-to-end testing of the frontend and backend services are pending.
 
-### Run locally with Docker Compose
-
-1. Create `backend/.env` using `backend/.env.example` and fill in the required Supabase and AI service credentials.
-2. Export the frontend build-time variables in your shell (or place them in a root `.env` file):
-
-```env
-VITE_API_URL=http://localhost:8000
-VITE_SUPABASE_URL=your_supabase_project_url
-VITE_SUPABASE_ANON_KEY=your_supabase_anon_key
-```
-
-3. From the repository root, build and start both services:
-
-```bash
-docker compose up --build
-```
-
-4. Open the frontend at `http://localhost:5173`. The backend health endpoint is available at `http://localhost:8000/health`.
-
-Stop the services with `docker compose down`.
+The setup instructions will be updated after the Docker configuration has been implemented and verified.
 
 ## 10. Future Scope
 
